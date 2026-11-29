@@ -140,7 +140,7 @@ body{direction:rtl}`;
       h('label', null, 'مقاس الورق', mk([['A4', 'A4 (21×29.7)'], ['A5', 'A5 (14.8×21)'], ['Letter', 'Letter'], ['Legal', 'Legal'], ['R80', 'إيصال حراري 80مم']], o.paper, v => o.paper = v)),
       h('label', null, 'الاتجاه', mk([['port', 'طولي'], ['land', 'عرضي']], o.orient, v => o.orient = v)),
       h('label', null, 'الهوامش', mk([['none', 'بدون'], ['narrow', 'ضيقة 5مم'], ['normal', 'عادية 10مم'], ['wide', 'واسعة 20مم']], o.margin, v => o.margin = v)),
-      h('p', { style: { gridColumn: '1 / -1', color: 'var(--mut)' } }, 'عدد الفواتير المحددة: ' + ms.length + ' (كل فاتورة في صفحة مستقلة)'));
+      h('p', { style: { gridColumn: '1 / -1', color: 'var(--mut)' } }, h('span', null, 'عدد الفواتير المحددة'), ' : ' + ms.length + ' ', h('span', null, '(كل فاتورة في صفحة مستقلة)')));
     modal('🖨 طباعة مجمّعة', root, [{ t: '🖨 طباعة الآن', kind: 'pri', fn: async (c) => {
       const css = await cssText();
       const html = ms.map(m => INVT.renderSheet(tplById(o.tpl), m).outerHTML).join('<div style="page-break-after:always"></div>');
