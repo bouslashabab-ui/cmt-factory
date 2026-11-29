@@ -57,7 +57,14 @@ window.XG = (function () {
         tr.append(h('td', { class: 'xgh-n' }, String(ri + 1)));
         cols.forEach((c, ci) => {
           if (c.type === 'calc') { tr.append(h('td', { class: 'xg-tot num' }, fmt(r.total || 0))); return; }
-          if (c.type === 'unit') { tr.append(h('td', { class: 'xg-unit' }, r._unit || '')); return; }
+          if (c.type === 'unit') {
+            const us = (window.MZUNIT ? MZUNIT.list() : []);
+            const usel = h('select', { class: 'xg-u', onchange: () => { r._unit = usel.value; if (opts.onChange) opts.onChange(rows); } });
+            usel.append(h('option', { value: '' }, '—'));
+            us.forEach(u => usel.append(h('option', { value: u, selected: u === r._unit ? 'selected' : null }, u)));
+            if (r._unit && !us.includes(r._unit)) usel.append(h('option', { value: r._unit, selected: 'selected' }, r._unit));
+            tr.append(h('td', { class: 'xg-unit' }, usel)); return;
+          }
           const inp = h('input', { class: 'xgc' + (c.type === 'num' ? ' num' : ''), value: r[c.key] == null ? '' : String(c.type === 'item' && r.item_id && opts.items ? (() => { const m = opts.items.find(i => i.id === r.item_id); return m ? m.code + ' — ' + m.name : r[c.key]; })() : r[c.key]), inputmode: c.type === 'num' ? 'decimal' : 'text' });
           if (c.type === 'item') inp.setAttribute('list', dl.id);
           inp.addEventListener('focus', () => { fr = ri; fc = ci; tbody.querySelectorAll('td.on').forEach(td => td.classList.remove('on')); inp.parentElement.classList.add('on'); });
