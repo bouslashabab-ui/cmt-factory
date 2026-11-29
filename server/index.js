@@ -442,6 +442,26 @@ async function backupsApi(req, u, id, body, parts) {
   if (m === 'POST') return takeBackup('manual', u);
   throw new HttpError(405, 'طريقة غير مدعومة');
 }
+// ---------- attachments (images / PDF) on payments, expenses, purchase orders ----------
+const ATT_TYPES = ['payment', 'expense', 'po', 'sinv', 'pinv'];
+const ATT_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+async function attachApi(req, u, id, body, q) {
+  const m = req.method;
+  if (m === 'GET' && id) { const [r] = await Q('SELECT name,mime,data FROM attachments WHERE id=?', [id]); if (!r) throw new HttpError(404, 'غير موجود'); return { name: r.name, mime: r.mime, b64: Buffer.from(r.data).toString('base64') }; }
+  if (m === 'GET') { if (!ATT_TYPES.includes(q.type)) throw bad('نوع غير صحيح'); return Q('SELECT id,name,mime,size_bytes,created_at FROM attachments WHERE ref_type=? AND ref_id=? ORDER BY id', [q.type, +q.ref_id]); }
+  needWrite(u);
+  if (m === 'POST') {
+    if (!ATT_TYPES.includes(body.type) || !(+body.ref_id > 0)) throw bad('بيانات غير صحيحة');
+    const mime = String(body.mime || ''); if (!ATT_MIME.includes(mime)) throw bad('الأنواع المسموحة: صور JPG/PNG/WEBP أو PDF');
+    const buf = Buffer.from(String(body.b64 || ''), 'base64'); if (!buf.length) throw bad('الملف فارغ'); if (buf.length > 1300000) throw bad('حجم الملف أكبر من 1.3 ميجابايت');
+    const [c] = await Q('SELECT COUNT(*) c FROM attachments WHERE ref_type=? AND ref_id=?', [body.type, +body.ref_id]); if (c.c >= 5) throw bad('الحد الأقصى 5 مرفقات للسجل الواحد');
+    const name = str(body.name, 160, 'الاسم', 1);
+    const [r] = await C.db().query('INSERT INTO attachments(ref_type,ref_id,name,mime,size_bytes,data,created_by) VALUES(?,?,?,?,?,?,?)', [body.type, +body.ref_id, name, mime, buf.length, buf, u.id]);
+    await C.audit(u, 'create', 'attachment', r.insertId, body.type + '#' + body.ref_id + ' ' + name); return { id: r.insertId };
+  }
+  if (m === 'DELETE' && id) { const [a] = await Q('SELECT * FROM attachments WHERE id=?', [id]); if (!a) throw new HttpError(404, 'غير موجود'); await C.db().query('DELETE FROM attachments WHERE id=?', [id]); await C.audit(u, 'delete', 'attachment', id, a.ref_type + '#' + a.ref_id + ' ' + a.name); return { ok: true }; }
+  throw new HttpError(405, 'طريقة غير مدعومة');
+}
 async function productivity(q) {
   const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31';
   const W = "COALESCE(CONCAT('e', p.emp_id), CONCAT('l', COALESCE(NULLIF(p.line_name,''),'-')))";
@@ -713,6 +733,7 @@ async function route(req, url, body) {
   if (head === 'receipts') return receiptsApi(req, u, id, body);
   if (head === 'rolls') return rollsApi(q);
   if (head === 'cuts') return cutsApi(req, u, id, body);
+  if (head === 'attach') return attachApi(req, u, id, body, q);
   if (head === 'backups') return backupsApi(req, u, id, body, parts);
   if (head === 'po') return poApi(req, u, id, body, q, parts);
   if (head === 'productivity') return productivity(q);
