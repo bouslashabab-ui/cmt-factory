@@ -23,9 +23,10 @@ const DEFAULT_STAGES = [['خياطة', 1], ['كي', 2], ['فحص وتشطيب', 
 
 const THEMES = ['atelier', 'classic', 'oasis', 'midnight', 'royal', 'glass', 'sunset', 'journal', 'lagoon'];
 const ALL_SCREENS = ['masters', 'hr', 'invoices', 'fabric', 'accounts', 'inventory', 'accounting', 'tools'];
+const permTok = (k) => ALL_SCREENS.includes(k) || (typeof k === 'string' && /^(ro|nodel):/.test(k) && ALL_SCREENS.includes(k.split(':')[1]));
 const screenPerms = (u) => {
   if (u.role === 'admin') return ['*'];
-  if (u.perms) { try { const a = JSON.parse(u.perms); if (Array.isArray(a)) return a.filter(k => ALL_SCREENS.includes(k)); } catch (e) { /* fall through */ } }
+  if (u.perms) { try { const a = JSON.parse(u.perms); if (Array.isArray(a)) return a.filter(permTok); } catch (e) { /* fall through */ } }
   return ALL_SCREENS.slice();
 };
 const pub = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, theme: u.theme || null, perms: screenPerms(u).concat(u.role === 'viewer' ? [] : ['write']) });
@@ -636,6 +637,7 @@ async function route(req, url, body) {
   autoBackupIfDue(u);
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
+  if (screenKey && !u.perms.includes('*')) { if (m !== 'GET' && u.perms.includes('ro:' + screenKey)) throw new HttpError(403, 'صلاحيتك على هذه الشاشة للعرض فقط'); if (m === 'DELETE' && u.perms.includes('nodel:' + screenKey)) throw new HttpError(403, 'لا تملك صلاحية الحذف في هذه الشاشة'); }
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
   await require('./wb2').lockCheck(head, req, id, body);
   if (head === 'me') return { user: pub(u.raw), settings: await C.getSettings() };
@@ -664,7 +666,7 @@ async function route(req, url, body) {
       if (!/^[a-z0-9_.-]{3,40}$/.test(un)) throw bad('اسم المستخدم غير صحيح');
       if (String(body.password || '').length < 8) throw bad('كلمة المرور 8 أحرف على الأقل');
       const role = ['admin', 'staff', 'viewer'].includes(body.role) ? body.role : 'staff';
-      const pa = Array.isArray(body.perms) ? JSON.stringify(body.perms.filter(k => ALL_SCREENS.includes(k))) : null;
+      const pa = Array.isArray(body.perms) ? JSON.stringify(body.perms.filter(permTok)) : null;
       const em = cleanEmail(body.email);
       const [r] = await C.db().query('INSERT INTO users(username,name,pass_hash,role,perms,email) VALUES(?,?,?,?,?,?)', [un, str(body.name, 120) || un, C.hashPw(body.password), role, pa, em]);
       await C.audit(u, 'create', 'user', r.insertId, un); return { id: r.insertId };
@@ -674,7 +676,7 @@ async function route(req, url, body) {
       if (body.name !== undefined) { f.push('name=?'); p.push(str(body.name, 120)); }
       if (body.email !== undefined) { f.push('email=?'); p.push(cleanEmail(body.email)); }
       if (body.role !== undefined) { if (!['admin', 'staff', 'viewer'].includes(body.role)) throw bad('دور غير صحيح'); if (id === u.id && body.role !== 'admin') throw bad('لا يمكنك تغيير دور حسابك'); f.push('role=?'); p.push(body.role); }
-      if (body.perms !== undefined) { if (id === u.id) throw bad('لا يمكنك تغيير صلاحيات حسابك'); p.push(body.perms === null ? null : JSON.stringify((Array.isArray(body.perms) ? body.perms : []).filter(k => ALL_SCREENS.includes(k)))); f.push('perms=?'); }
+      if (body.perms !== undefined) { if (id === u.id) throw bad('لا يمكنك تغيير صلاحيات حسابك'); p.push(body.perms === null ? null : JSON.stringify((Array.isArray(body.perms) ? body.perms : []).filter(permTok))); f.push('perms=?'); }
       if (body.active !== undefined) { if (id === u.id && !+body.active) throw bad('لا يمكنك إيقاف حسابك'); f.push('active=?'); p.push(+body.active ? 1 : 0); }
       if (body.password) { if (String(body.password).length < 8) throw bad('كلمة المرور 8 أحرف على الأقل'); f.push('pass_hash=?'); p.push(C.hashPw(body.password)); }
       if (f.length) await C.db().query('UPDATE users SET ' + f.join(',') + ' WHERE id=?', [...p, id]);
