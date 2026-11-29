@@ -544,7 +544,19 @@ async function route(req, url, body) {
     }
     if (m === 'DELETE' && id) { if (id === u.id) throw bad('لا يمكنك حذف حسابك'); await C.db().query('DELETE FROM users WHERE id=?', [id]); await C.audit(u, 'delete', 'user', id); return { ok: true }; }
   }
-  if (head === 'audit') { needAdmin(u); return Q('SELECT * FROM audit_log ORDER BY id DESC LIMIT 500'); }
+  if (head === 'audit') {
+    needAdmin(u);
+    const w = [], pr = [];
+    if (q.user) { w.push('username=?'); pr.push(String(q.user).slice(0, 60)); }
+    if (q.action) { w.push('action=?'); pr.push(String(q.action).slice(0, 20)); }
+    if (q.entity) { w.push('entity=?'); pr.push(String(q.entity).slice(0, 40)); }
+    if (q.from && /^\d{4}-\d{2}-\d{2}$/.test(q.from)) { w.push('ts>=?'); pr.push(q.from + ' 00:00:00'); }
+    if (q.to && /^\d{4}-\d{2}-\d{2}$/.test(q.to)) { w.push('ts<=?'); pr.push(q.to + ' 23:59:59'); }
+    if (q.q) { w.push('(detail LIKE ? OR entity LIKE ? OR username LIKE ?)'); const k = '%' + String(q.q).slice(0, 60) + '%'; pr.push(k, k, k); }
+    const rows = await Q('SELECT * FROM audit_log' + (w.length ? ' WHERE ' + w.join(' AND ') : '') + ' ORDER BY id DESC LIMIT 2000', pr);
+    if (q.facets) { const f = {}; for (const c of ['username', 'action', 'entity']) f[c] = (await Q('SELECT DISTINCT ' + c + ' v FROM audit_log ORDER BY v LIMIT 200')).map(x => x.v).filter(Boolean); return { rows, facets: f }; }
+    return rows;
+  }
   if (head === 'admin-reset' && m === 'POST') {
     needAdmin(u);
     if (String(body.confirm || '') !== 'RESET') throw bad('للتأكيد اكتب RESET بالحروف اللاتينية');
