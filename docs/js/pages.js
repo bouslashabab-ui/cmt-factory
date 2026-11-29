@@ -378,16 +378,18 @@ P.users = async () => {
   const root = h('div');
   const permsEdit = (r) => {
     if (r.role === 'admin') return toast('مدير النظام يرى كل الشاشات دائمًا');
-    const cur = new Set(r.perms || []);
-    const boxes = SCREEN_PERMS.map(([k, t]) => { const cb = h('input', { type: 'checkbox' }); cb.checked = cur.includes ? cur.includes(k) : cur.has(k); return { k, cb, el: h('label', { style: 'display:flex;align-items:center;gap:6px;padding:6px 4px' }, cb, t) }; });
-    const setAll = (v) => boxes.forEach(b => { b.cb.checked = v; });
+    const cur = r.perms || [];
+    const LV = [['none', 'لا وصول'], ['full', 'تعديل كامل'], ['nodel', 'تعديل بدون حذف'], ['ro', 'عرض فقط']];
+    const lvOf = (k) => !cur.includes(k) ? 'none' : cur.includes('ro:' + k) ? 'ro' : cur.includes('nodel:' + k) ? 'nodel' : 'full';
+    const rows = SCREEN_PERMS.map(([k, t]) => { const sel = h('select', { class: 'in' }, LV.map(([v, l]) => h('option', { value: v }, l))); sel.value = lvOf(k); return { k, sel, el: h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed #e3e6f3' }, h('span', null, t), sel) }; });
+    const setAll = (v) => rows.forEach(b => { b.sel.value = v; });
     const body = h('div', null,
-      h('div', { style: 'display:flex;gap:8px;margin-bottom:10px' }, btn('كل الشاشات', () => setAll(true), 'sm'), btn('مسح الكل', () => setAll(false), 'sm')),
-      h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:4px' }, boxes.map(b => b.el)),
-      h('div', { class: 'muted', style: 'margin-top:10px;font-size:12px' }, 'الدور يحدد القراءة/الكتابة، وهذه الخيارات تحدد الشاشات التي تظهر للمستخدم.'));
-    modal('صلاحيات الشاشات: ' + (r.name || r.username), body, [{ t: 'حفظ', kind: 'pri', fn: async (c) => { const sel = boxes.filter(b => b.cb.checked).map(b => b.k); await PUT('/users/' + r.id, { perms: sel }); c(); toast('تم الحفظ'); render(); } }, { t: 'إلغاء', fn: (c) => c() }]);
+      h('div', { style: 'display:flex;gap:8px;margin-bottom:10px' }, btn('تعديل كامل للكل', () => setAll('full'), 'sm'), btn('عرض فقط للكل', () => setAll('ro'), 'sm'), btn('مسح الكل', () => setAll('none'), 'sm')),
+      h('div', null, rows.map(b => b.el)),
+      h('div', { class: 'muted', style: 'margin-top:10px;font-size:12px' }, 'لكل شاشة: لا وصول، أو تعديل كامل، أو تعديل بدون حذف، أو عرض فقط. الدور (مشاهد) يمنع التعديل في كل الشاشات.'));
+    modal('صلاحيات الشاشات: ' + (r.name || r.username), body, [{ t: 'حفظ', kind: 'pri', fn: async (c) => { const sel = []; rows.forEach(b => { const v = b.sel.value; if (v === 'none') return; sel.push(b.k); if (v === 'ro') sel.push('ro:' + b.k); if (v === 'nodel') sel.push('nodel:' + b.k); }); await PUT('/users/' + r.id, { perms: sel }); c(); toast('تم الحفظ'); render(); } }, { t: 'إلغاء', fn: (c) => c() }]);
   };
-  const permTag = (r) => r.role === 'admin' ? tag('كل الشاشات', 1) : tag((r.perms || []).length + ' / ' + SCREEN_PERMS.length, 0);
+  const permTag = (r) => r.role === 'admin' ? tag('كل الشاشات', 1) : tag((r.perms || []).filter(k => !k.includes(':')).length + ' / ' + SCREEN_PERMS.length + ((r.perms || []).some(k => k.includes(':')) ? ' ✎' : ''), 0);
   const render = async () => {
     const rows = await GET('/users'); root.innerHTML = '';
     root.append(pageHead('المستخدمون', btn('➕ مستخدم', () => edit(null), 'pri')), table([{ t: 'اسم المستخدم', k: 'username' }, { t: 'الاسم', k: 'name' }, { t: 'البريد الإلكتروني', k: 'email' }, { t: 'الدور', f: r => ROLE_AR[r.role] }, { t: 'الشاشات', f: permTag }, { t: 'الحالة', f: activeTag }, { t: '', f: r => h('span', null, btn('تعديل', () => edit(r), 'sm'), ' ', r.role === 'admin' ? null : btn('الصلاحيات', () => permsEdit(r), 'sm')) }], rows));
