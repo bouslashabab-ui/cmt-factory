@@ -38,14 +38,14 @@
     return {
       co: { name: s.company_name || 'إدارة مصنع الملابس', addr: s.address || '', phone: s.phone || '', footer: s.invoice_footer || '', tax: s.tax_no || '', reg: s.comm_reg || '' },
       no: v.no, date: String(v.date).slice(0, 10),
-      typeName: v.type === 'purchase' ? 'فاتورة شراء' : v.type === 'quote' ? 'عرض سعر (بروفورما)' : v.type === 'return' ? 'إشعار مرتجع مبيعات' : (+v.vat > 0 ? 'فاتورة ضريبية' : 'فاتورة مبيعات'),
-      typeEn: v.type === 'purchase' ? 'PURCHASE INVOICE' : v.type === 'quote' ? 'QUOTATION' : v.type === 'return' ? 'SALES RETURN' : 'SALES INVOICE',
+      typeName: v.typeName || (v.type === 'purchase' ? 'فاتورة شراء' : v.type === 'quote' ? 'عرض سعر (بروفورما)' : v.type === 'return' ? 'إشعار مرتجع مبيعات' : (+v.vat > 0 ? 'فاتورة ضريبية' : 'فاتورة مبيعات')),
+      typeEn: v.typeEn || (v.type === 'purchase' ? 'PURCHASE INVOICE' : v.type === 'quote' ? 'QUOTATION' : v.type === 'return' ? 'SALES RETURN' : 'SALES INVOICE'),
       partyLbl: v.type === 'purchase' ? 'بيانات المورد / Supplier' : 'بيانات العميل / Bill To',
       party: { name: v.client || v.supplier || '—', phone: v.party_phone || '', addr: v.party_addr || '', tax: v.party_tax || '' },
       settle: v.type === 'credit' ? 'آجل' : v.type === 'cash' ? 'نقدي' : v.settle === 'credit' ? 'آجل' : 'نقدي',
       wh: v.wh || '', branch: v.branch || '', entryNo: entry ? '#' + entry.no : '',
       items, base, disc: r2c(items.reduce((x, i) => x + i.q * i.p * i.d / 100, 0)), vat_rate: +v.vat_rate, vat, total, cur,
-      words: tafqit(total, typeof cur === 'string' && cur.length <= 12 ? cur : ''),
+      words: tafqit(Math.abs(total), typeof cur === 'string' && cur.length <= 12 ? cur : ''),
       notes: v.notes || '',
       sigs: [
         String(s.sig_accountant != null ? s.sig_accountant : '1') !== '0' ? ['توقيع المحاسب', 'Accountant'] : null,
