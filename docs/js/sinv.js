@@ -150,14 +150,16 @@
 
   /* ---------- invoice list ---------- */
   async function listPage(defType) {
-    let type = defType || '', q = '';
-    const box = h('div');
+    let type = defType || '', q = ''; const sel = new Set(); let rowsNow = [];
+    const box = h('div'); const cnt = h('span', null, '0'); const upd = () => { cnt.textContent = String(sel.size); };
+    const bar2 = h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', margin: '8px 0' } }, btn('🖨 طباعة المحدد', () => INVP.batch([...sel]), 'sm'), h('span', { style: { color: 'var(--mut)' } }, h('span', null, 'المحدد'), ' : ', cnt));
     const seg = h('div', { class: 'seg sinv-seg' });
     const search = h('input', { class: 'in', placeholder: '🔍 بحث برقم الفاتورة أو الاسم', oninput: () => { q = search.value; load(); } });
     async function load() {
       const rows = await GET('/sinv/list' + (type ? '?type=' + type + (q ? '&q=' + encodeURIComponent(q) : '') : (q ? '?q=' + encodeURIComponent(q) : '')));
-      box.innerHTML = '';
+      box.innerHTML = ''; rowsNow = rows;
       box.append(table([
+        { t: h('input', { type: 'checkbox', title: 'تحديد الكل', onclick: function (e) { e.stopPropagation(); rowsNow.forEach(r => { if (this.checked) sel.add(r.id); else sel.delete(r.id); }); box.querySelectorAll('input.sinv-ck').forEach(c => { c.checked = this.checked; }); upd(); } }), f: x => h('input', { type: 'checkbox', class: 'sinv-ck', checked: sel.has(x.id) ? 'checked' : null, onclick: (e) => { e.stopPropagation(); if (e.target.checked) sel.add(x.id); else sel.delete(x.id); upd(); } }) },
         { t: 'الرقم', f: x => x.no }, { t: 'النوع', f: x => TICONS[x.type] + ' ' + TNAMES[x.type] }, { t: 'التاريخ', f: x => String(x.date).slice(0, 10) },
         { t: 'الطرف', f: x => x.client || x.supplier || '—' }, { t: 'الفرع', f: x => x.branch || '—' },
         { t: 'الإجمالي', cls: 'num', f: x => fmt(x.total) }, { t: 'الحالة', f: x => x.status === 'canceled' ? '⛔ ملغاة' : x.type === 'quote' ? (x.status === 'open' ? 'مفتوح' : 'محوَّل') : 'مرحَّلة' }],
@@ -166,7 +168,7 @@
     seg.append(h('button', { class: defType ? '' : 'on', onclick: function () { seg.querySelectorAll('button').forEach(b => b.classList.remove('on')); this.classList.add('on'); type = ''; load(); } }, 'الكل'));
     Object.keys(TNAMES).forEach(k => seg.append(h('button', { class: defType === k ? 'on' : '', onclick: function () { seg.querySelectorAll('button').forEach(b => b.classList.remove('on')); this.classList.add('on'); type = k; load(); } }, TICONS[k] + ' ' + TNAMES[k])));
     await load();
-    return h('div', null, pageHead(defType === 'purchase' ? '🗂 فواتير المشتريات' : '🗂 سجل الفواتير', btn(defType === 'purchase' ? '➕ فاتورة شراء' : '➕ فاتورة جديدة', () => openPage(defType === 'purchase' ? 'pinv_new' : 'sinv_new')), btn('🎨 القوالب', () => openPage('inv_templates'))), seg, search, box);
+    return h('div', null, pageHead(defType === 'purchase' ? '🗂 فواتير المشتريات' : '🗂 سجل الفواتير', btn(defType === 'purchase' ? '➕ فاتورة شراء' : '➕ فاتورة جديدة', () => openPage(defType === 'purchase' ? 'pinv_new' : 'sinv_new')), btn('🎨 القوالب', () => openPage('inv_templates'))), seg, search, bar2, box);
   }
   P2.sinv_list = () => listPage('');
   P2.pinv_list = () => listPage('purchase');
