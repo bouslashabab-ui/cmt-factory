@@ -398,6 +398,7 @@ P.users = async () => {
   };
   await render(); return root;
 };
+const auTime = (t) => { try { const d = new Date(String(t).replace(' ', 'T').replace(/Z?$/, 'Z')); return d.toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' }); } catch (e) { return String(t); } };
 P.audit = async () => {
   const root = h('div'), body = h('div'); const F = { user: '', action: '', entity: '', from: '', to: '', q: '' };
   const AL = { create: 'إنشاء', update: 'تعديل', delete: 'حذف', login: 'دخول', cancel: 'إلغاء', reset: 'تصفير', password: 'كلمة مرور', theme: 'سمة' };
@@ -409,9 +410,9 @@ P.audit = async () => {
     body.innerHTML = '';
     if (first) { bar.innerHTML = ''; const fr = h('input', { class: 'in', type: 'date', onchange: () => { F.from = fr.value; load(); } }), to = h('input', { class: 'in', type: 'date', onchange: () => { F.to = to.value; load(); } }), sr = h('input', { class: 'in', placeholder: '🔍 بحث في التفاصيل', oninput: () => { clearTimeout(sr._t); sr._t = setTimeout(() => { F.q = sr.value; load(); }, 400); } });
       bar.append(mk('user', 'كل المستخدمين', facets.username), mk('action', 'كل العمليات', facets.action), mk('entity', 'كل الكيانات', facets.entity), h('label', null, 'من ', fr), h('label', null, 'إلى ', to), sr); }
-    body.append(h('p', { style: { color: 'var(--mut)', fontSize: '12.5px' } }, 'عدد السجلات المعروضة: ' + cur.length + ' (الأحدث أولاً، حتى 2000)'), table([{ t: 'الوقت', f: x => String(x.ts).replace('T', ' ').slice(0, 19) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', f: x => AL[x.action] || x.action }, { t: 'الكيان', k: 'entity' }, { t: 'رقم', k: 'entity_id' }, { t: 'التفاصيل', k: 'detail' }], cur, { empty: 'لا توجد سجلات' }));
+    body.append(h('p', { style: { color: 'var(--mut)', fontSize: '12.5px' } }, 'عدد السجلات المعروضة: ' + cur.length + ' (الأحدث أولاً، حتى 2000)'), table([{ t: 'الوقت', f: x => auTime(x.ts) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', f: x => AL[x.action] || x.action }, { t: 'الكيان', k: 'entity' }, { t: 'رقم', k: 'entity_id' }, { t: 'التفاصيل', k: 'detail' }], cur, { empty: 'لا توجد سجلات' }));
   }
   const bar = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '8px 0' } });
-  root.append(pageHead('🕵 سجل المراجعة', btn('⬇ تصدير Excel (CSV)', () => download('audit.csv', csvOf([{ t: 'الوقت', f: x => String(x.ts).replace('T', ' ').slice(0, 19) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', f: x => AL[x.action] || x.action }, { t: 'الكيان', k: 'entity' }, { t: 'رقم', k: 'entity_id' }, { t: 'التفاصيل', k: 'detail' }], cur))), btn('🖨 طباعة', () => window.print())), bar, body);
+  root.append(pageHead('🕵 سجل المراجعة', btn('⬇ تصدير Excel (CSV)', () => download('audit.csv', csvOf([{ t: 'الوقت', f: x => auTime(x.ts) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', f: x => AL[x.action] || x.action }, { t: 'الكيان', k: 'entity' }, { t: 'رقم', k: 'entity_id' }, { t: 'التفاصيل', k: 'detail' }], cur))), btn('🖨 طباعة', () => window.print())), bar, body);
   await load(true); return root;
 };
