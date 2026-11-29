@@ -227,6 +227,23 @@ P.po = async () => {
 };
 MZ.pages.po = P.po;
 
+/* ---------- Scheduled backups (server snapshots kept in the database) ---------- */
+P.backups = async () => {
+  const root = h('div'), body = h('div'); root.append(body);
+  const sz = (b) => b > 1048576 ? (b / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  const cairo = (t) => new Date(String(t).replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(String(t)) ? '' : 'Z')).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', hour12: false });
+  const dl = async (r) => { const d = await GET('/backups/' + r.id + '/download'); EXP.save(d.name, JSON.stringify(d.json), 'application/json'); toast('تم تنزيل النسخة'); };
+  const draw = async () => {
+    let rows = await GET('/backups'); if (!Array.isArray(rows)) rows = [];
+    body.innerHTML = ''; body.append(pageHead('🗄 النسخ الاحتياطي', btn('➕ نسخة الآن', async () => { await POST('/backups', {}); toast('تم إنشاء النسخة'); draw(); }, 'pri'), btn('💾 تنزيل نسخة كاملة (Excel + JSON)', () => backupAll())),
+      h('div', { class: 'panel' }, h('div', { class: 'pb' }, 'يأخذ النظام نسخة تلقائية كل يوم (بتوقيت القاهرة) عند أول دخول للمدير، ويحتفظ بآخر 7 نسخ تلقائية. كل نسخة تشمل جميع الجداول ما عدا كلمات المرور، ويمكن تنزيلها كملف JSON.')),
+      h('div', { class: 'kpis' }, kpi('عدد النسخ المحفوظة', rows.length), kpi('آخر نسخة', rows[0] ? cairo(rows[0].created_at) : '—')),
+      table([{ t: 'التاريخ والوقت', f: r => cairo(r.created_at), csv: r => r.created_at }, { t: 'النوع', f: r => r.kind === 'auto' ? 'تلقائي' : 'يدوي', csv: r => r.kind }, { t: 'الجداول', k: 'tables_n', cls: 'num' }, { t: 'السجلات', k: 'rows_n', cls: 'num' }, { t: 'الحجم', f: r => sz(r.size_bytes), csv: r => r.size_bytes }, { t: 'تنزيل', f: r => btn('⬇', () => dl(r)) }], rows, { empty: 'لا توجد نسخ بعد' }));
+  };
+  await draw(); return root;
+};
+MZ.pages.backups = P.backups;
+
 /* ---------- Code 128 barcode (SVG, no libraries) + print templates ---------- */
 const C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
 function barcodeSvg(text, h2) {
