@@ -51,7 +51,7 @@ body{direction:rtl}`;
   function drawPreview(pane, m, o) {
     pane.innerHTML = '';
     const sheet = INVT.renderSheet(tplById(o.tpl), m);
-    const availW = pane.clientWidth - 40 || 500;
+    const availW = (pane.clientWidth > 40 ? pane.clientWidth - 40 : 0) || 500;
     const s = Math.min(availW / 794, 1);
     sheet.style.transform = 'scale(' + s + ')';
     sheet.style.marginBottom = (-(1123 * (1 - s))) + 'px';
