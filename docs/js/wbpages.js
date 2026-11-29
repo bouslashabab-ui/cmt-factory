@@ -100,7 +100,7 @@ P.outs = async () => {
 
 /* ---------- سجل مقبوضات العملاء ---------- */
 P.payments = async () => { await load('clients', true); return crud({ title: 'سجل مقبوضات العملاء', path: '/payments', defaults: { date: today(), method: 'نقدي' },
-  cols: [{ t: 'رقم الإذن', k: 'doc_no' }, { t: 'التاريخ', f: r => dt(r.date) }, { t: 'اسم العميل', f: r => clientName(r.client_id), csv: r => clientName(r.client_id) }, { t: 'المبلغ المدفوع (جنيه)', k: 'amount', num: 1 }, { t: 'طريقة الدفع', k: 'method' }, { t: 'ملاحظات', k: 'notes' }, { t: 'يوم الدفع', f: r => weekday(r.date) }],
+  cols: [{ t: 'رقم الإذن', k: 'doc_no' }, { t: 'التاريخ', f: r => dt(r.date) }, { t: 'اسم العميل', f: r => clientName(r.client_id), csv: r => clientName(r.client_id) }, { t: 'المبلغ المدفوع (جنيه)', k: 'amount', num: 1 }, { t: 'طريقة الدفع', k: 'method' }, { t: 'ملاحظات', k: 'notes' }, { t: 'يوم الدفع', f: r => weekday(r.date) }, { t: '📎', f: r => ATT.btn('payment', r.id), csv: () => '' }],
   fields: [{ k: 'doc_no', t: 'رقم الإذن' }, { k: 'date', t: 'التاريخ', type: 'date', req: 1 }, { k: 'client_id', t: 'اسم العميل', type: 'ref', ref: cOpts, req: 1 }, { k: 'amount', t: 'المبلغ المدفوع (جنيه)', type: 'number', req: 1 }, { k: 'method', t: 'طريقة الدفع', type: 'select', options: ['نقدي', 'تحويل بنكي', 'إنستاباي', 'شيك'].map(x => ({ v: x, t: x })) }, { k: 'notes', t: 'ملاحظات', full: 1 }] })(); };
 
 /* ---------- حسابات العملاء المجمعة ---------- */
