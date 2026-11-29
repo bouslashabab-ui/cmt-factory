@@ -1383,6 +1383,7 @@
     'صنف': 'items',
     'اكتب الكمية الفعلية للأصناف التي جردتها فقط. الفروق تُسجَّل كحركات تسوية بمتوسط التكلفة وتظهر في كارت الصنف.': 'Enter the actual quantity only for the items you counted. Differences are recorded as adjustment transactions at average cost and appear in the item card.',
     'أو': 'or',
+    '🖨 طباعة بقالب الفواتير': '🖨 Print with invoice template',
     '🛒 النواقص وإعادة الطلب': '🛒 Shortages & Reorder',
     'النواقص وإعادة الطلب': 'Shortages & Reorder',
     'تكلفة تقديرية لتغطية النقص': 'Estimated cost to cover shortage',
