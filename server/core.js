@@ -21,6 +21,7 @@ async function initDb() {
   await c.end();
   pool = mysql.createPool({ ...base, database: dbName, connectionLimit: 6, waitForConnections: true });
   for (const s of SCHEMA) await pool.query(s);
+  try { await pool.query("ALTER TABLE clients ADD COLUMN tax_no VARCHAR(60) NOT NULL DEFAULT ''"); } catch (e) { /* exists */ }
   return dbName;
 }
 const db = () => pool;
