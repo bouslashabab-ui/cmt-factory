@@ -194,7 +194,7 @@
       catch (e) { toast(e.message || 'تعذر الإلغاء', 'err'); }
     }, 'dan') : null;
     return h('div', null,
-      pageHead(h('span', null, TICONS[v.type] + ' ' + (v.type === 'quote' ? 'عرض سعر' : 'فاتورة') + ' ' + v.no, v.status === 'canceled' ? h('span', { class: 'sinv-canceled' }, '⛔ ملغاة') : null), btn('🖨 طباعة', () => INVP.dialog(v, lines, entry)), btn('🎨 القوالب', () => openPage('inv_templates')), btn('🗂 السجل', () => openPage('sinv_list')), editBtn, cancelBtn, ...convBtns),
+      pageHead(h('span', null, TICONS[v.type] + ' ' + (v.type === 'quote' ? 'عرض سعر' : 'فاتورة') + ' ' + v.no, v.status === 'canceled' ? h('span', { class: 'sinv-canceled' }, '⛔ ملغاة') : null), btn('🖨 طباعة', () => INVP.dialog(v, lines, entry)), btn('🎨 القوالب', () => openPage('inv_templates')), btn('📲 واتساب', () => INVP.wa(v.party_phone, [(MZ.settings.company_name || 'مصنع الملابس'), (v.type === 'quote' ? 'عرض سعر' : 'فاتورة') + ' رقم ' + v.no, 'التاريخ: ' + String(v.date).slice(0, 10), 'الإجمالي: ' + fmt(v.total) + ' ' + (v.currency || MZ.settings.currency || 'ج.م'), 'شكراً لتعاملكم معنا'].join('\n'))), btn('🗂 السجل', () => openPage('sinv_list')), editBtn, cancelBtn, ...convBtns),
       h('div', { class: 'sinv-doc' },
         h('div', { class: 'sd-band' }, h('div', null, h('h2', null, MZ.settings.company_name || 'إدارة مصنع الملابس'), h('small', null, 'نظام التصنيع للغير')),
           h('div', { class: 'sd-type' }, (isP ? 'فاتورة شراء' : v.type === 'quote' ? 'عرض سعر (بروفورما)' : v.type === 'return' ? 'إشعار مرتجع مبيعات' : (+v.vat > 0 ? 'فاتورة ضريبية' : 'فاتورة مبيعات')), h('b', null, v.no))),
