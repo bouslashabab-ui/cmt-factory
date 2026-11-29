@@ -141,7 +141,12 @@
     base() { return CUR.list()[0].code; }
   };
   const UNIT = {
-    list() { try { const l = JSON.parse(MZ.settings.units_list || '[]'); if (Array.isArray(l) && l.length) return l; } catch (e) {} return ['قطعة', 'متر', 'كيلو', 'دستة', 'طقم', 'علبة', 'لفة']; }
+    list() {
+      const DEF = ['قطعة', 'دستة', 'طقم', 'علبة', 'كرتونة', 'لفة', 'متر', 'متر مربع', 'متر مكعب', 'كيلو', 'كجم', 'طن', 'طوبة', 'ألف طوبة', 'شكارة', 'نقلة', 'باليت'];
+      let saved = []; try { const l = JSON.parse(MZ.settings.units_list || '[]'); if (Array.isArray(l)) saved = l; } catch (e) {}
+      const out = []; saved.concat(DEF).forEach(u => { if (u && !out.includes(u)) out.push(u); });
+      return out;
+    }
   };
   window.MZCUR = CUR; window.MZUNIT = UNIT;
 
