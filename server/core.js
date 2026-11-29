@@ -22,6 +22,7 @@ async function initDb() {
   pool = mysql.createPool({ ...base, database: dbName, connectionLimit: 6, waitForConnections: true });
   for (const s of SCHEMA) await pool.query(s);
   try { await pool.query("ALTER TABLE clients ADD COLUMN tax_no VARCHAR(60) NOT NULL DEFAULT ''"); } catch (e) { /* exists */ }
+  await pool.query('CREATE TABLE IF NOT EXISTS model_bom(id INT AUTO_INCREMENT PRIMARY KEY, model_id INT NOT NULL, item VARCHAR(160) NOT NULL, qty DECIMAL(14,4) NOT NULL DEFAULT 0, unit VARCHAR(30), unit_cost DECIMAL(14,4) NOT NULL DEFAULT 0, notes VARCHAR(255), INDEX(model_id))');
   try { await pool.query('ALTER TABLE prod_logs ADD COLUMN emp_id INT NULL'); } catch (e) { /* exists */ }
   try { await pool.query('ALTER TABLE stages ADD COLUMN piece_rate DECIMAL(12,3) NOT NULL DEFAULT 0'); } catch (e) { /* exists */ }
   return dbName;
