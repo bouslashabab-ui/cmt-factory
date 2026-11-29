@@ -95,10 +95,10 @@ body{direction:rtl}`;
   }
 
   /* ---- currencies manager ---- */
-  function curManager() {
+  function curManager(onSaved) {
     const box = h('div');
     function list() { try { const l = JSON.parse(MZ.settings.currencies || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
-    async function save(l) { await PUT('/settings', { currencies: JSON.stringify(l) }); MZ.settings.currencies = JSON.stringify(l); }
+    async function save(l) { await PUT('/settings', { currencies: JSON.stringify(l) }); MZ.settings.currencies = JSON.stringify(l); if (onSaved) onSaved(); }
     function load() {
       const l = list(); box.innerHTML = '';
       box.append(table([
