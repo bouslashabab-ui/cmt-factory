@@ -18,7 +18,7 @@
       if (r.invoice.type === 'quote' && r.invoice.status !== 'open') throw new Error('عرض السعر محوَّل ولا يمكن تعديله');
       pre = r;
     }
-    let type = pre ? pre.invoice.type : (defType || 'cash'), grid = null, party = null, dateIn = null, whSel = null, brSel = null, stSel = null, vatIn = null, vatCb = null, notesIn = null, totalsBox = null, glBox = null;
+    let type = pre ? pre.invoice.type : (defType || 'cash'), grid = null, party = null, dateIn = null, whSel = null, brSel = null, stSel = null, vatIn = null, vatCb = null, notesIn = null, totalsBox = null, glBox = null, curSel = null, rateIn = null;
     const isSale = () => type !== 'purchase';
     const r2c = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
     function totals() {
@@ -51,11 +51,15 @@
       whSel = sel(META.warehouses.map(w => [w.id, w.name]), whSel ? whSel.value : (pre && pre.invoice.wh_id ? String(pre.invoice.wh_id) : null), { class: 'in' });
       const showSettle = type === 'return' || type === 'purchase';
       stSel = sel([['cash', 'نقدي'], ['credit', 'آجل']], stSel ? stSel.value : (pre ? pre.invoice.settle : null), { class: 'in', onchange: glPreview });
+      const curList = MZCUR.list();
+      curSel = sel(curList.map(c => [c.code, c.code + ' — ' + c.name]), curSel ? curSel.value : (pre && pre.invoice.currency ? pre.invoice.currency : curList[0].code), { class: 'in', onchange: () => { rateIn.value = String(MZCUR.rate(curSel.value)); rateIn.disabled = curSel.value === MZCUR.base(); } });
       return h('div', { class: 'sinv-head' },
         h('label', null, isP ? 'المورد' : 'العميل', party),
         h('label', null, 'التاريخ', dateIn),
         h('label', null, 'الفرع', brSel),
         h('label', null, 'المخزن', whSel),
+        h('label', null, 'العملة', curSel),
+        h('label', null, 'سعر الصرف', rateIn),
         showSettle ? h('label', null, 'السداد', stSel) : null,
         h('label', { style: 'flex-direction:row;align-items:center;gap:8px;justify-content:flex-end;padding-bottom:6px' }, vatCb, h('span', null, 'فاتورة ضريبية')),
         h('label', null, 'ض.ق.م %', vatIn),
@@ -71,6 +75,7 @@
     vatCb.addEventListener('change', syncVat);
     if (!vatCb.checked) { vatIn.value = '0'; vatIn.disabled = true; }
     notesIn = h('input', { class: 'in', placeholder: 'اختياري', value: pre ? (pre.invoice.notes || '') : '' });
+    rateIn = h('input', { class: 'in', type: 'number', min: '0', step: '0.0001', value: pre && pre.invoice.cur_rate ? String(pre.invoice.cur_rate) : '1', inputmode: 'decimal' });
     totalsBox = h('div', { class: 'sinv-totals' });
     glBox = h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'القيد المحاسبي (معاينة حية)'));
     function buildGrid() {
@@ -101,7 +106,7 @@
     if (pre) grid.setRows(pre.lines.map(l => ({ item_id: l.item_id || null, description: l.description, qty: String(l.qty), price: String(l.price), disc: String(l.disc), _unit: l.unit || '' })));
     refreshTotals();
     function snapshot() {
-      return JSON.stringify({ type, p: party && party.value, d: dateIn.value, b: brSel && brSel.value, w: whSel && whSel.value, s: stSel && stSel.value, v: vatIn.value, n: notesIn.value, rows: grid ? grid.rows() : [] });
+      return JSON.stringify({ type, p: party && party.value, d: dateIn.value, b: brSel && brSel.value, w: whSel && whSel.value, s: stSel && stSel.value, v: vatIn.value, n: notesIn.value, c: curSel && curSel.value, cr: rateIn && rateIn.value, rows: grid ? grid.rows() : [] });
     }
     let snap = snapshot();
     MZ.regDirty(winKey, { isDirty: () => snapshot() !== snap, save: async () => !!(await save(false)) });
@@ -111,7 +116,7 @@
       if (!t.rows.length) { toast('أضف سطرًا واحدًا على الأقل', 'err'); return false; }
       if (!party.value) { toast(isSale() ? 'اختر العميل' : 'اختر المورد', 'err'); return false; }
       if (t.rows.some(r => r.item_id) && !whSel.value) { toast('اختر المخزن', 'err'); return false; }
-      const body = { type, date: dateIn.value, vat_rate: t.rate, notes: notesIn.value, branch_id: brSel.value || null, wh_id: whSel.value || null, settle: stSel ? stSel.value : 'cash', lines: t.rows.map(r => ({ item_id: r.item_id || null, description: r.description || '', qty: parseFloat(r.qty) || 0, price: parseFloat(r.price) || 0, disc: parseFloat(r.disc) || 0 })) };
+      const body = { type, date: dateIn.value, vat_rate: t.rate, notes: notesIn.value, branch_id: brSel.value || null, wh_id: whSel.value || null, settle: stSel ? stSel.value : 'cash', currency: curSel ? curSel.value : '', cur_rate: parseFloat(rateIn && rateIn.value) || 1, lines: t.rows.map(r => ({ item_id: r.item_id || null, description: r.description || '', qty: parseFloat(r.qty) || 0, price: parseFloat(r.price) || 0, disc: parseFloat(r.disc) || 0, unit: r._unit || '' })) };
       if (isSale()) body.client_id = +party.value; else body.supplier_id = +party.value;
       if (editId) body.id = editId;
       try {
@@ -154,17 +159,18 @@
     seg.append(h('button', { class: defType ? '' : 'on', onclick: function () { seg.querySelectorAll('button').forEach(b => b.classList.remove('on')); this.classList.add('on'); type = ''; load(); } }, 'الكل'));
     Object.keys(TNAMES).forEach(k => seg.append(h('button', { class: defType === k ? 'on' : '', onclick: function () { seg.querySelectorAll('button').forEach(b => b.classList.remove('on')); this.classList.add('on'); type = k; load(); } }, TICONS[k] + ' ' + TNAMES[k])));
     await load();
-    return h('div', null, pageHead(defType === 'purchase' ? '🗂 فواتير المشتريات' : '🗂 سجل الفواتير', btn(defType === 'purchase' ? '➕ فاتورة شراء' : '➕ فاتورة جديدة', () => openPage(defType === 'purchase' ? 'pinv_new' : 'sinv_new'))), seg, search, box);
+    return h('div', null, pageHead(defType === 'purchase' ? '🗂 فواتير المشتريات' : '🗂 سجل الفواتير', btn(defType === 'purchase' ? '➕ فاتورة شراء' : '➕ فاتورة جديدة', () => openPage(defType === 'purchase' ? 'pinv_new' : 'sinv_new')), btn('🎨 القوالب', () => openPage('inv_templates'))), seg, search, box);
   }
   P2.sinv_list = () => listPage('');
   P2.pinv_list = () => listPage('purchase');
+  P2.inv_templates = () => INVD.manager();
 
   /* ---------- invoice view / print ---------- */
   async function viewPage(id) {
     const { invoice: v, lines, entry } = await GET('/sinv/one?id=' + id);
     const isP = v.type === 'purchase';
     const partyName = v.client || v.supplier || '—';
-    const ln = lines.map((l, i) => h('tr', null, h('td', null, String(i + 1)), h('td', null, l.item_code ? l.item_code + ' — ' : '', l.description), h('td', { class: 'num' }, fmt(l.qty)), h('td', { class: 'num' }, fmt(l.price)), h('td', { class: 'num' }, l.disc ? fmt(l.disc) + '%' : '—'), h('td', { class: 'num' }, fmt(l.total))));
+    const ln = lines.map((l, i) => h('tr', null, h('td', null, String(i + 1)), h('td', null, l.item_code ? l.item_code + ' — ' : '', l.description), h('td', null, l.unit || '—'), h('td', { class: 'num' }, fmt(l.qty)), h('td', { class: 'num' }, fmt(l.price)), h('td', { class: 'num' }, l.disc ? fmt(l.disc) + '%' : '—'), h('td', { class: 'num' }, fmt(l.total))));
     const convBtns = v.type === 'quote' && v.status === 'open' ? [
       btn('➡ تحويل لفاتورة آجلة', async () => { const r = await POST('/sinv/convert', { id: v.id, type: 'credit' }); toast('أُنشئت الفاتورة ' + r.no, 'ok'); openPage('sinv_view_' + r.id); }),
       btn('➡ تحويل لفاتورة نقدية', async () => { const r = await POST('/sinv/convert', { id: v.id, type: 'cash' }); toast('أُنشئت الفاتورة ' + r.no, 'ok'); openPage('sinv_view_' + r.id); })] : [];
@@ -179,18 +185,19 @@
       catch (e) { toast(e.message || 'تعذر الإلغاء', 'err'); }
     }, 'dan') : null;
     return h('div', null,
-      pageHead(h('span', null, TICONS[v.type] + ' ' + (v.type === 'quote' ? 'عرض سعر' : 'فاتورة') + ' ' + v.no, v.status === 'canceled' ? h('span', { class: 'sinv-canceled' }, '⛔ ملغاة') : null), btn('🖨 طباعة', () => printPage()), btn('🗂 السجل', () => openPage('sinv_list')), editBtn, cancelBtn, ...convBtns),
+      pageHead(h('span', null, TICONS[v.type] + ' ' + (v.type === 'quote' ? 'عرض سعر' : 'فاتورة') + ' ' + v.no, v.status === 'canceled' ? h('span', { class: 'sinv-canceled' }, '⛔ ملغاة') : null), btn('🖨 طباعة', () => INVP.dialog(v, lines, entry)), btn('🎨 القوالب', () => openPage('inv_templates')), btn('🗂 السجل', () => openPage('sinv_list')), editBtn, cancelBtn, ...convBtns),
       h('div', { class: 'sinv-doc' },
         h('div', { class: 'sd-band' }, h('div', null, h('h2', null, MZ.settings.company_name || 'إدارة مصنع الملابس'), h('small', null, 'نظام التصنيع للغير')),
           h('div', { class: 'sd-type' }, (isP ? 'فاتورة شراء' : v.type === 'quote' ? 'عرض سعر (بروفورما)' : v.type === 'return' ? 'إشعار مرتجع مبيعات' : (+v.vat > 0 ? 'فاتورة ضريبية' : 'فاتورة مبيعات')), h('b', null, v.no))),
         h('div', { class: 'sd-meta' },
           h('div', null, h('span', null, isP ? 'المورد' : 'العميل'), h('b', null, partyName)),
           h('div', null, h('span', null, 'التاريخ'), h('b', null, String(v.date).slice(0, 10))),
+          v.currency && v.currency !== MZCUR.base() ? h('div', null, h('span', null, 'العملة'), h('b', null, v.currency + ' × ' + v.cur_rate)) : null,
           v.branch ? h('div', null, h('span', null, 'الفرع'), h('b', null, v.branch)) : null,
           v.wh ? h('div', null, h('span', null, 'المخزن'), h('b', null, v.wh)) : null,
           h('div', null, h('span', null, 'السداد'), h('b', null, v.type === 'credit' ? 'آجل' : v.type === 'cash' ? 'نقدي' : v.settle === 'credit' ? 'آجل' : 'نقدي')),
           entry ? h('div', null, h('span', null, 'قيد اليومية'), h('b', null, '#' + entry.no)) : null),
-        h('table', { class: 'sd-lines' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'البيان'), h('th', null, 'الكمية'), h('th', null, 'السعر'), h('th', null, 'الخصم'), h('th', null, 'الإجمالي'))), h('tbody', null, ln)),
+        h('table', { class: 'sd-lines' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'البيان'), h('th', null, 'الوحدة'), h('th', null, 'الكمية'), h('th', null, 'السعر'), h('th', null, 'الخصم'), h('th', null, 'الإجمالي'))), h('tbody', null, ln)),
         h('div', { class: 'sd-totals' },
           +v.vat > 0 ? h('div', null, h('span', null, 'الإجمالي قبل الضريبة'), h('b', null, fmt(v.base))) : null,
           +v.vat > 0 ? h('div', null, h('span', null, 'ض.ق.م (' + fmt(v.vat_rate) + '%)'), h('b', null, fmt(v.vat))) : null,
