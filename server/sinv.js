@@ -22,6 +22,10 @@ async function ensure() {
   for (const s of SCH) await C.db().query(s);
   for (const a of EXTRA_ACC) await C.db().query('INSERT IGNORE INTO gl_accounts(code,name,type) VALUES(?,?,?)', a);
   try { await C.db().query('ALTER TABLE inv_moves ADD COLUMN reversed_by INT NULL'); } catch (e) { /* exists */ }
+  try { await C.db().query("ALTER TABLE sales_invoices ADD COLUMN currency VARCHAR(12) NOT NULL DEFAULT ''"); } catch (e) { /* exists */ }
+  try { await C.db().query('ALTER TABLE sales_invoices ADD COLUMN cur_rate DECIMAL(14,4) NOT NULL DEFAULT 1'); } catch (e) { /* exists */ }
+  try { await C.db().query("ALTER TABLE sales_invoice_lines ADD COLUMN unit VARCHAR(30) NOT NULL DEFAULT ''"); } catch (e) { /* exists */ }
+  try { await C.db().query("ALTER TABLE clients ADD COLUMN tax_no VARCHAR(60) NOT NULL DEFAULT ''"); } catch (e) { /* exists */ }
   ready = true;
 }
 const accId = async (code) => { const [a] = await Q('SELECT id FROM gl_accounts WHERE code=?', [code]); if (!a) throw bad('حساب ' + code + ' غير موجود في الدليل'); return a.id; };
@@ -48,7 +52,7 @@ async function prepare(body) {
     if (!desc && !item_id) continue;
     if (!(qty > 0) || !(price >= 0)) throw bad('الكمية أو السعر غير صحيح في سطر: ' + (desc || item_id));
     if (item_id && !(await Q('SELECT id FROM inv_items WHERE id=?', [item_id])).length) throw bad('صنف غير موجود في أحد السطور');
-    lines.push({ item_id, description: desc || ('صنف #' + item_id), qty, price: r2(price), disc, total: r2(qty * price * (1 - disc / 100)) });
+    lines.push({ item_id, description: desc || ('صنف #' + item_id), qty, price: r2(price), disc, total: r2(qty * price * (1 - disc / 100)), unit: String(l.unit || '').slice(0, 30) });
   }
   if (!lines.length) throw bad('أضف سطرًا واحدًا على الأقل');
   if (lines.some(l => l.item_id) && !wh_id) throw bad('اختر المخزن لأن الفاتورة تحتوي أصنافًا');
@@ -57,13 +61,18 @@ async function prepare(body) {
   const discount = r2(lines.reduce((s, l) => s + l.qty * l.price * (l.disc / 100), 0));
   const vat = r2(base * vat_rate / 100), total = r2(base + vat);
   if (!(total > 0)) throw bad('إجمالي الفاتورة يجب أن يكون أكبر من صفر');
-  return { type, date: body.date, isSale, client_id, supplier_id, settle, branch_id, wh_id, vat_rate, lines, base, discount, vat, total, notes: String(body.notes || '').slice(0, 250) };
+  const currency = String(body.currency || '').slice(0, 12);
+  const cur_rate = Number(body.cur_rate) > 0 && Number(body.cur_rate) < 1e6 ? Number(body.cur_rate) : 1;
+  return { type, date: body.date, isSale, client_id, supplier_id, settle, branch_id, wh_id, vat_rate, lines, base, discount, vat, total, notes: String(body.notes || '').slice(0, 250), currency, cur_rate };
 }
 
 /* Post GL entries and inventory moves for an invoice. Shared by create and update.
    Returns the header GL entry id (or null). */
 async function effects(conn, u, invId, no, d) {
-  const { type, date, isSale, client_id, supplier_id, settle, wh_id, lines, base, vat, total } = d;
+  const { type, date, isSale, client_id, supplier_id, settle, wh_id, lines, vat } = d;
+  const rate = d.cur_rate || 1;
+  /* GL is always posted in the base currency; invoice amounts stay in the invoice currency */
+  const base = r2(d.base * rate), total = r2(d.total * rate), vatB = r2(vat * rate);
   const [cash, ar, ap, rev, ret, invA, vin, vout, exp] = await Promise.all(['1100', '1200', '2100', '4100', '4200', '1300', '1450', '2500', '5200'].map(accId));
   let entry_id = null;
   if (type === 'quote') { /* no GL for proforma */ }
@@ -71,12 +80,12 @@ async function effects(conn, u, invId, no, d) {
     const ls = [];
     if (type === 'return') {
       ls.push({ account_id: ret, debit: base });
-      if (vat > 0) ls.push({ account_id: vout, debit: vat });
+      if (vatB > 0) ls.push({ account_id: vout, debit: vatB });
       ls.push(settle === 'credit' ? { account_id: ar, credit: total, client_id } : { account_id: cash, credit: total });
     } else {
       ls.push(type === 'credit' ? { account_id: ar, debit: total, client_id } : { account_id: cash, debit: total });
       ls.push({ account_id: rev, credit: base });
-      if (vat > 0) ls.push({ account_id: vout, credit: vat });
+      if (vatB > 0) ls.push({ account_id: vout, credit: vatB });
     }
     const r = await ACC.post(conn, date, (type === 'return' ? 'مرتجع مبيعات ' : 'فاتورة مبيعات ') + no, 'normal', ls, { source: 'sinv', source_id: invId, uid: u.id });
     entry_id = r.id;
@@ -95,17 +104,18 @@ async function effects(conn, u, invId, no, d) {
       }
     }
   } else {
-    const itemLines = lines.filter(l => l.item_id), svcBase = r2(lines.filter(l => !l.item_id).reduce((s, l) => s + l.total, 0));
+    const itemLines = lines.filter(l => l.item_id), svcBase = r2(lines.filter(l => !l.item_id).reduce((s, l) => s + l.total, 0) * rate);
     for (const l of itemLines) {
-      const [mr] = await conn.query('INSERT INTO inv_moves(date,item_id,wh_id,kind,qty,unit_cost,ref,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)', [date, l.item_id, wh_id, 'in', l.qty, l.price, no, 'فاتورة شراء', u.id]);
-      const cr = settle === 'credit' ? { account_id: ap, credit: l.total, supplier_id } : { account_id: cash, credit: l.total };
-      await ACC.post(conn, date, 'توريد مخزون فاتورة ' + no, 'normal', [{ account_id: invA, debit: l.total }, cr], { source: 'invmove', source_id: mr.insertId, uid: u.id });
+      const ltot = r2(l.total * rate), lc = r2(l.price * rate);
+      const [mr] = await conn.query('INSERT INTO inv_moves(date,item_id,wh_id,kind,qty,unit_cost,ref,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)', [date, l.item_id, wh_id, 'in', l.qty, lc, no, 'فاتورة شراء', u.id]);
+      const cr = settle === 'credit' ? { account_id: ap, credit: ltot, supplier_id } : { account_id: cash, credit: ltot };
+      await ACC.post(conn, date, 'توريد مخزون فاتورة ' + no, 'normal', [{ account_id: invA, debit: ltot }, cr], { source: 'invmove', source_id: mr.insertId, uid: u.id });
     }
-    if (svcBase > 0 || vat > 0) {
+    if (svcBase > 0 || vatB > 0) {
       const ls = [];
       if (svcBase > 0) ls.push({ account_id: exp, debit: svcBase });
-      if (vat > 0) ls.push({ account_id: vin, debit: vat });
-      const amt = r2(svcBase + vat);
+      if (vatB > 0) ls.push({ account_id: vin, debit: vatB });
+      const amt = r2(svcBase + vatB);
       ls.push(settle === 'credit' ? { account_id: ap, credit: amt, supplier_id } : { account_id: cash, credit: amt });
       const r = await ACC.post(conn, date, 'فاتورة شراء ' + no, 'normal', ls, { source: 'sinv', source_id: invId, uid: u.id });
       entry_id = r.id;
@@ -159,10 +169,10 @@ async function create(u, body) {
     await conn.beginTransaction();
     const [[nn]] = await conn.query('SELECT COALESCE(MAX(CAST(SUBSTRING(no,?) AS UNSIGNED)),0)+1 n FROM sales_invoices WHERE type=?', [PREFIX[d.type].length + 2, d.type]);
     const no = PREFIX[d.type] + '-' + String(nn.n).padStart(5, '0');
-    const [ir] = await conn.query('INSERT INTO sales_invoices(no,type,date,client_id,supplier_id,branch_id,settle,wh_id,ref_id,status,base,discount,vat_rate,vat,total,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      [no, d.type, d.date, d.client_id, d.supplier_id, d.branch_id, d.settle, d.wh_id, +body.ref_id || null, d.type === 'quote' ? 'open' : 'posted', d.base, d.discount, d.vat_rate, d.vat, d.total, d.notes, u.id]);
+    const [ir] = await conn.query('INSERT INTO sales_invoices(no,type,date,client_id,supplier_id,branch_id,settle,wh_id,ref_id,status,base,discount,vat_rate,vat,total,notes,created_by,currency,cur_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [no, d.type, d.date, d.client_id, d.supplier_id, d.branch_id, d.settle, d.wh_id, +body.ref_id || null, d.type === 'quote' ? 'open' : 'posted', d.base, d.discount, d.vat_rate, d.vat, d.total, d.notes, u.id, d.currency, d.cur_rate]);
     const invId = ir.insertId;
-    for (const l of d.lines) await conn.query('INSERT INTO sales_invoice_lines(invoice_id,item_id,description,qty,price,disc,total) VALUES(?,?,?,?,?,?,?)', [invId, l.item_id, l.description.slice(0, 250), l.qty, l.price, l.disc, l.total]);
+    for (const l of d.lines) await conn.query('INSERT INTO sales_invoice_lines(invoice_id,item_id,description,qty,price,disc,total,unit) VALUES(?,?,?,?,?,?,?,?)', [invId, l.item_id, l.description.slice(0, 250), l.qty, l.price, l.disc, l.total, l.unit]);
     const entry_id = await effects(conn, u, invId, no, d);
     if (entry_id) await conn.query('UPDATE sales_invoices SET entry_id=? WHERE id=?', [entry_id, invId]);
     if (d.type !== 'quote' && +body.ref_id) await conn.query("UPDATE sales_invoices SET status='converted' WHERE id=? AND type='quote'", [+body.ref_id]);
@@ -185,10 +195,10 @@ async function update(u, body) {
   try {
     await conn.beginTransaction();
     if (inv.type !== 'quote') await reverseInvoice(conn, u, inv);
-    await conn.query('UPDATE sales_invoices SET date=?,client_id=?,supplier_id=?,branch_id=?,settle=?,wh_id=?,base=?,discount=?,vat_rate=?,vat=?,total=?,notes=? WHERE id=?',
-      [d.date, d.client_id, d.supplier_id, d.branch_id, d.settle, d.wh_id, d.base, d.discount, d.vat_rate, d.vat, d.total, d.notes, id]);
+    await conn.query('UPDATE sales_invoices SET date=?,client_id=?,supplier_id=?,branch_id=?,settle=?,wh_id=?,base=?,discount=?,vat_rate=?,vat=?,total=?,notes=?,currency=?,cur_rate=? WHERE id=?',
+      [d.date, d.client_id, d.supplier_id, d.branch_id, d.settle, d.wh_id, d.base, d.discount, d.vat_rate, d.vat, d.total, d.notes, d.currency, d.cur_rate, id]);
     await conn.query('DELETE FROM sales_invoice_lines WHERE invoice_id=?', [id]);
-    for (const l of d.lines) await conn.query('INSERT INTO sales_invoice_lines(invoice_id,item_id,description,qty,price,disc,total) VALUES(?,?,?,?,?,?,?)', [id, l.item_id, l.description.slice(0, 250), l.qty, l.price, l.disc, l.total]);
+    for (const l of d.lines) await conn.query('INSERT INTO sales_invoice_lines(invoice_id,item_id,description,qty,price,disc,total,unit) VALUES(?,?,?,?,?,?,?,?)', [id, l.item_id, l.description.slice(0, 250), l.qty, l.price, l.disc, l.total, l.unit]);
     const entry_id = await effects(conn, u, id, inv.no, d);
     await conn.query('UPDATE sales_invoices SET entry_id=? WHERE id=?', [entry_id, id]);
     await conn.commit();
@@ -242,9 +252,10 @@ async function api(head, req, u, id, body, q, parts) {
     return Q('SELECT v.id,v.no,v.type,v.date,v.total,v.status,v.settle,c.name client,s.name supplier,b.name branch FROM sales_invoices v LEFT JOIN clients c ON c.id=v.client_id LEFT JOIN suppliers s ON s.id=v.supplier_id LEFT JOIN branches b ON b.id=v.branch_id WHERE ' + w.join(' AND ') + ' ORDER BY v.id DESC LIMIT 300', p);
   }
   if (sub === 'one' && m === 'GET') {
-    const [v] = await Q('SELECT v.*,c.name client,s.name supplier,b.name branch,w.name wh FROM sales_invoices v LEFT JOIN clients c ON c.id=v.client_id LEFT JOIN suppliers s ON s.id=v.supplier_id LEFT JOIN branches b ON b.id=v.branch_id LEFT JOIN inv_wh w ON w.id=v.wh_id WHERE v.id=?', [+q.id]);
+    const [v] = await Q('SELECT v.*,c.name client,c.phone party_phone,c.address party_addr,c.tax_no party_tax,s.name supplier,s.phone sup_phone,b.name branch,w.name wh FROM sales_invoices v LEFT JOIN clients c ON c.id=v.client_id LEFT JOIN suppliers s ON s.id=v.supplier_id LEFT JOIN branches b ON b.id=v.branch_id LEFT JOIN inv_wh w ON w.id=v.wh_id WHERE v.id=?', [+q.id]);
     if (!v) throw new HttpError(404, 'الفاتورة غير موجودة');
-    const lines = await Q('SELECT l.*,i.code item_code,i.name item_name,i.unit FROM sales_invoice_lines l LEFT JOIN inv_items i ON i.id=l.item_id WHERE l.invoice_id=? ORDER BY l.id', [v.id]);
+    if (!v.party_phone && v.sup_phone) v.party_phone = v.sup_phone;
+    const lines = await Q('SELECT l.*,i.code item_code,i.name item_name,COALESCE(NULLIF(l.unit,\'\'),i.unit) unit FROM sales_invoice_lines l LEFT JOIN inv_items i ON i.id=l.item_id WHERE l.invoice_id=? ORDER BY l.id', [v.id]);
     let entry = null;
     if (v.entry_id) { const [e] = await Q('SELECT e.id,e.no,e.date FROM gl_entries e WHERE e.id=?', [v.entry_id]); entry = e || null; }
     return { invoice: v, lines, entry };
