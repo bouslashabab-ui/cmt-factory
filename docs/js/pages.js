@@ -398,4 +398,20 @@ P.users = async () => {
   };
   await render(); return root;
 };
-P.audit = async () => { const rows = await GET('/audit'); return h('div', null, pageHead('سجل المراجعة'), table([{ t: 'الوقت', f: r => String(r.ts).replace('T', ' ').slice(0, 19) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', k: 'action' }, { t: 'الكيان', k: 'entity' }, { t: 'التفاصيل', k: 'detail' }], rows)); };
+P.audit = async () => {
+  const root = h('div'), body = h('div'); const F = { user: '', action: '', entity: '', from: '', to: '', q: '' };
+  const AL = { create: 'إنشاء', update: 'تعديل', delete: 'حذف', login: 'دخول', cancel: 'إلغاء', reset: 'تصفير', password: 'كلمة مرور', theme: 'سمة' };
+  let facets = { username: [], action: [], entity: [] }, cur = [];
+  const mk = (k, label, arr) => { const sl = h('select', { class: 'in', onchange: () => { F[k] = sl.value; load(); } }); sl.append(h('option', { value: '' }, label)); arr.forEach(v => sl.append(h('option', { value: v }, k === 'action' && AL[v] ? AL[v] : v))); return sl; };
+  const qs = () => Object.keys(F).filter(k => F[k]).map(k => k + '=' + encodeURIComponent(F[k])).join('&');
+  async function load(first) {
+    const r = await GET('/audit?facets=1' + (qs() ? '&' + qs() : '')); cur = r.rows; if (first) facets = r.facets;
+    body.innerHTML = '';
+    if (first) { bar.innerHTML = ''; const fr = h('input', { class: 'in', type: 'date', onchange: () => { F.from = fr.value; load(); } }), to = h('input', { class: 'in', type: 'date', onchange: () => { F.to = to.value; load(); } }), sr = h('input', { class: 'in', placeholder: '🔍 بحث في التفاصيل', oninput: () => { clearTimeout(sr._t); sr._t = setTimeout(() => { F.q = sr.value; load(); }, 400); } });
+      bar.append(mk('user', 'كل المستخدمين', facets.username), mk('action', 'كل العمليات', facets.action), mk('entity', 'كل الكيانات', facets.entity), h('label', null, 'من ', fr), h('label', null, 'إلى ', to), sr); }
+    body.append(h('p', { style: { color: 'var(--mut)', fontSize: '12.5px' } }, 'عدد السجلات المعروضة: ' + cur.length + ' (الأحدث أولاً، حتى 2000)'), table([{ t: 'الوقت', f: x => String(x.ts).replace('T', ' ').slice(0, 19) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', f: x => AL[x.action] || x.action }, { t: 'الكيان', k: 'entity' }, { t: 'رقم', k: 'entity_id' }, { t: 'التفاصيل', k: 'detail' }], cur, { empty: 'لا توجد سجلات' }));
+  }
+  const bar = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '8px 0' } });
+  root.append(pageHead('🕵 سجل المراجعة', btn('⬇ تصدير Excel (CSV)', () => download('audit.csv', csvOf([{ t: 'الوقت', f: x => String(x.ts).replace('T', ' ').slice(0, 19) }, { t: 'المستخدم', k: 'username' }, { t: 'العملية', f: x => AL[x.action] || x.action }, { t: 'الكيان', k: 'entity' }, { t: 'رقم', k: 'entity_id' }, { t: 'التفاصيل', k: 'detail' }], cur))), btn('🖨 طباعة', () => window.print())), bar, body);
+  await load(true); return root;
+};
