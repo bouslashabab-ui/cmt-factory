@@ -327,6 +327,15 @@ async function cutsApi(req, u, id, body) {
 }
 
 // ---------- production stages ----------
+async function quality(q) {
+  const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31', pr = [d1, d2];
+  const base = ' FROM prod_logs p JOIN stages s ON s.id=p.stage_id JOIN cuts t ON t.id=p.cut_id JOIN models md ON md.id=t.model_id LEFT JOIN employees e ON e.id=p.emp_id WHERE p.date>=? AND p.date<=?';
+  const agg = (sel, grp, ord) => Q('SELECT ' + sel + ' name, SUM(p.qty_ok) ok, SUM(p.qty_defect) df' + base + ' GROUP BY ' + grp + (ord ? ' ORDER BY ' + ord : ''), pr);
+  const [stage, model, worker, reason] = await Promise.all([agg('s.name', 's.id, s.name, s.seq', 's.seq'), agg('md.name', 'md.id, md.name', 'df DESC'), agg("COALESCE(e.name, NULLIF(p.line_name,''), '-')", "COALESCE(e.name, NULLIF(p.line_name,''), '-')", 'df DESC'), Q("SELECT COALESCE(NULLIF(p.defect_reason,''), '-') name, SUM(p.qty_defect) df" + base + " AND p.qty_defect>0 GROUP BY COALESCE(NULLIF(p.defect_reason,''), '-') ORDER BY df DESC", pr)]);
+  const fin = (r) => r.map(x => { const ok = +x.ok || 0, df = +x.df || 0; return Object.assign({}, x, { ok, df, rate: ok + df ? Math.round(1000 * df / (ok + df)) / 10 : null }); });
+  const st = fin(stage), tot = st.reduce((a, x) => ({ ok: a.ok + x.ok, df: a.df + x.df }), { ok: 0, df: 0 });
+  return { stage: st, model: fin(model), worker: fin(worker), reason: reason.map(x => ({ name: x.name, df: +x.df })), totals: { ok: tot.ok, df: tot.df, rate: tot.ok + tot.df ? Math.round(1000 * tot.df / (tot.ok + tot.df)) / 10 : null } };
+}
 async function productivity(q) {
   const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31';
   const W = "COALESCE(CONCAT('e', p.emp_id), CONCAT('l', COALESCE(NULLIF(p.line_name,''),'-')))";
@@ -365,7 +374,7 @@ async function prodApi(req, u, id, body, q) {
       const p = (await progressOf(conn, [c[0].id]))[c[0].id];
       const st = p.stages.find(x => x.stage_id === s[0].id);
       if (ok + df > st.wip) throw bad('الكمية أكبر من المتاح في مرحلة "' + s[0].name + '": المتاح ' + st.wip + ' قطعة');
-      const [r] = await conn.query('INSERT INTO prod_logs(cut_id,stage_id,date,qty_ok,qty_defect,line_name,notes,created_by,emp_id) VALUES(?,?,?,?,?,?,?,?,?)', [c[0].id, s[0].id, body.date, ok, df, str(body.line_name, 80), str(body.notes, 255), u.id, empId]);
+      const [r] = await conn.query('INSERT INTO prod_logs(cut_id,stage_id,date,qty_ok,qty_defect,line_name,notes,created_by,emp_id,defect_reason) VALUES(?,?,?,?,?,?,?,?,?,?)', [c[0].id, s[0].id, body.date, ok, df, str(body.line_name, 80), str(body.notes, 255), u.id, empId, df > 0 ? str(body.defect_reason, 80) : null]);
       await C.audit(u, 'create', 'prod', r.insertId, 'cut ' + c[0].id + ' stage ' + s[0].name + ' ok ' + ok + ' df ' + df, conn);
       return { id: r.insertId };
     });
@@ -518,7 +527,7 @@ async function route(req, url, body) {
   if (head === 'device-forget' && m === 'POST') return deviceForget(body);
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
-  const HEAD_SCREEN = { clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  const HEAD_SCREEN = { clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', quality: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
@@ -597,6 +606,7 @@ async function route(req, url, body) {
   if (head === 'rolls') return rollsApi(q);
   if (head === 'cuts') return cutsApi(req, u, id, body);
   if (head === 'productivity') return productivity(q);
+  if (head === 'quality') return quality(q);
   if (head === 'prod') return prodApi(req, u, id, body, q);
   if (head === 'deliveries') return deliveriesApi(req, u, id, body);
   if (head === 'invoices') return invoicesApi(req, u, id, body);
