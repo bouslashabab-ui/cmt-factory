@@ -12,7 +12,7 @@ const str = (x, max, name, req) => { const s = x === undefined || x === null ? '
 const SIMPLE = {
   clients: { cols: ['code', 'name', 'phone', 'address', 'notes', 'active'], used: ['receipts', 'cuts', 'deliveries', 'invoices', 'payments', 'models'], order: 'name' },
   models: { cols: ['code', 'name', 'client_id', 'description', 'price', 'active'], used: ['cuts'], order: 'code' },
-  stages: { cols: ['name', 'seq', 'active'], used: ['prod_logs'], order: 'seq,id' },
+  stages: { cols: ['name', 'seq', 'active', 'piece_rate'], used: ['prod_logs'], order: 'seq,id' },
   payments: { cols: ['client_id', 'date', 'amount', 'method', 'notes', 'doc_no'], used: [], order: 'date DESC,id DESC' }
 };
 const USEDCOL = { receipts: 'client_id', cuts: 'client_id', deliveries: 'client_id', invoices: 'client_id', payments: 'client_id', models: 'client_id', prod_logs: 'stage_id' };
@@ -324,10 +324,29 @@ async function cutsApi(req, u, id, body) {
 }
 
 // ---------- production stages ----------
+async function productivity(q) {
+  const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31';
+  const W = "COALESCE(CONCAT('e', p.emp_id), CONCAT('l', COALESCE(NULLIF(p.line_name,''),'-')))";
+  const rows = await Q("SELECT " + W + " wk, MAX(e.name) emp_name, MAX(NULLIF(p.line_name,'')) line_name, p.stage_id, s.name stage_name, s.piece_rate, SUM(p.qty_ok) ok, SUM(p.qty_defect) df, COUNT(DISTINCT p.date) days FROM prod_logs p JOIN stages s ON s.id=p.stage_id LEFT JOIN employees e ON e.id=p.emp_id WHERE p.date>=? AND p.date<=? GROUP BY wk, p.stage_id, s.name, s.piece_rate, s.seq ORDER BY s.seq", [d1, d2]);
+  const days = await Q("SELECT " + W + " wk, COUNT(DISTINCT p.date) days FROM prod_logs p WHERE p.date>=? AND p.date<=? GROUP BY wk", [d1, d2]);
+  const dm = {}; days.forEach(r => { dm[r.wk] = +r.days; });
+  const wm = {}, sm = {};
+  rows.forEach(r => {
+    const ok = +r.ok, df = +r.df, rate = +r.piece_rate || 0;
+    const w = wm[r.wk] || (wm[r.wk] = { name: r.emp_name || r.line_name || 'غير محدد', linked: r.wk[0] === 'e', ok: 0, df: 0, days: dm[r.wk] || 0, earn: 0, stages: [] });
+    w.ok += ok; w.df += df; w.earn += ok * rate; w.stages.push(r.stage_name + ' ' + ok);
+    const s = sm[r.stage_id] || (sm[r.stage_id] = { name: r.stage_name, ok: 0, df: 0, workers: 0, earn: 0 });
+    s.ok += ok; s.df += df; s.workers++; s.earn += ok * rate;
+  });
+  const fin = (x) => Object.assign(x, { earn: Math.round(x.earn * 100) / 100, defect_pct: (x.ok + x.df) ? Math.round(1000 * x.df / (x.ok + x.df)) / 10 : null, per_day: x.days ? Math.round(10 * x.ok / x.days) / 10 : null });
+  const workers = Object.values(wm).map(fin).sort((a, b) => b.ok - a.ok);
+  const stages = Object.values(sm).map(fin);
+  return { workers, stages, totals: { ok: workers.reduce((a, w) => a + w.ok, 0), df: workers.reduce((a, w) => a + w.df, 0), earn: Math.round(workers.reduce((a, w) => a + w.earn, 0) * 100) / 100 } };
+}
 async function prodApi(req, u, id, body, q) {
   const m = req.method;
   if (m === 'GET') {
-    let sql = 'SELECT p.*, s.name stage_name, t.number cut_number, md.name model_name, c.name client_name FROM prod_logs p JOIN stages s ON s.id=p.stage_id JOIN cuts t ON t.id=p.cut_id JOIN models md ON md.id=t.model_id JOIN clients c ON c.id=t.client_id WHERE 1=1', pr = [];
+    let sql = 'SELECT p.*, s.name stage_name, e.name emp_name, t.number cut_number, md.name model_name, c.name client_name FROM prod_logs p JOIN stages s ON s.id=p.stage_id LEFT JOIN employees e ON e.id=p.emp_id JOIN cuts t ON t.id=p.cut_id JOIN models md ON md.id=t.model_id JOIN clients c ON c.id=t.client_id WHERE 1=1', pr = [];
     if (q.cut_id) { sql += ' AND p.cut_id=?'; pr.push(+q.cut_id); }
     return Q(sql + ' ORDER BY p.date DESC, p.id DESC LIMIT 500', pr);
   }
@@ -339,10 +358,11 @@ async function prodApi(req, u, id, body, q) {
     return C.tx(async (conn) => {
       const [c] = await conn.query('SELECT id FROM cuts WHERE id=? FOR UPDATE', [+body.cut_id]); if (!c[0]) throw bad('اختر أمر القص');
       const [s] = await conn.query('SELECT * FROM stages WHERE id=? AND active=1', [+body.stage_id]); if (!s[0]) throw bad('اختر المرحلة');
+      let empId = null; if (body.emp_id) { const [em] = await conn.query('SELECT id FROM employees WHERE id=?', [+body.emp_id]); if (!em[0]) throw bad('العامل غير موجود'); empId = em[0].id; }
       const p = (await progressOf(conn, [c[0].id]))[c[0].id];
       const st = p.stages.find(x => x.stage_id === s[0].id);
       if (ok + df > st.wip) throw bad('الكمية أكبر من المتاح في مرحلة "' + s[0].name + '": المتاح ' + st.wip + ' قطعة');
-      const [r] = await conn.query('INSERT INTO prod_logs(cut_id,stage_id,date,qty_ok,qty_defect,line_name,notes,created_by) VALUES(?,?,?,?,?,?,?,?)', [c[0].id, s[0].id, body.date, ok, df, str(body.line_name, 80), str(body.notes, 255), u.id]);
+      const [r] = await conn.query('INSERT INTO prod_logs(cut_id,stage_id,date,qty_ok,qty_defect,line_name,notes,created_by,emp_id) VALUES(?,?,?,?,?,?,?,?,?)', [c[0].id, s[0].id, body.date, ok, df, str(body.line_name, 80), str(body.notes, 255), u.id, empId]);
       await C.audit(u, 'create', 'prod', r.insertId, 'cut ' + c[0].id + ' stage ' + s[0].name + ' ok ' + ok + ' df ' + df, conn);
       return { id: r.insertId };
     });
@@ -495,7 +515,7 @@ async function route(req, url, body) {
   if (head === 'device-forget' && m === 'POST') return deviceForget(body);
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
-  const HEAD_SCREEN = { clients: 'masters', models: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  const HEAD_SCREEN = { clients: 'masters', models: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
@@ -573,6 +593,7 @@ async function route(req, url, body) {
   if (head === 'receipts') return receiptsApi(req, u, id, body);
   if (head === 'rolls') return rollsApi(q);
   if (head === 'cuts') return cutsApi(req, u, id, body);
+  if (head === 'productivity') return productivity(q);
   if (head === 'prod') return prodApi(req, u, id, body, q);
   if (head === 'deliveries') return deliveriesApi(req, u, id, body);
   if (head === 'invoices') return invoicesApi(req, u, id, body);
