@@ -164,6 +164,69 @@ P.aging = async () => {
 };
 MZ.pages.assistant = P.assistant; MZ.pages.expenses = P.expenses; MZ.pages.profit = P.profit; MZ.pages.productivity = P.productivity; MZ.pages.bom = P.bom; MZ.pages.quality = P.quality; MZ.pages.sizecolor = P.sizecolor; MZ.pages.inv_short = P.inv_short; MZ.pages.aging = P.aging;
 
+/* ---------- Purchase orders ---------- */
+const PO_ST = { draft: 'مسودة', approved: 'معتمد', partial: 'استلام جزئي', received: 'تم الاستلام', canceled: 'ملغي' };
+P.po = async () => {
+  const root = h('div'), body = h('div'); root.append(body);
+  const opt = (arr, f) => arr.map(x => h('option', { value: x.id }, f(x)));
+  const printPO = (po) => {
+    const tot = po.lines.reduce((a, l) => a + l.qty * l.price, 0);
+    printEl('أمر شراء ' + po.no, h('div', null, coHead('أمر شراء ' + po.no),
+      h('p', null, h('span', null, 'المورد:'), ' ' + (po.supplier_name || '—') + '   |   ', h('span', null, 'التاريخ:'), ' ' + String(po.date).slice(0, 10)),
+      table([{ t: 'الكود', k: 'item_code' }, { t: 'الصنف', k: 'item_name' }, { t: 'الوحدة', k: 'unit' }, { t: 'الكمية', f: l => fmt(l.qty, 3), cls: 'num' }, { t: 'السعر', f: l => fmt(l.price), cls: 'num' }, { t: 'الإجمالي', f: l => fmt(l.qty * l.price), cls: 'num' }], po.lines),
+      h('p', { style: { fontWeight: '700' } }, h('span', null, 'الإجمالي:'), ' ' + fmt(tot)), po.notes ? h('p', null, po.notes) : null));
+  };
+  const form = async (po) => {
+    const [items, sups] = await Promise.all([GET('/inv/items'), GET('/gl/suppliers')]); const S = (Array.isArray(sups) ? sups : []).filter(x => x.active !== 0);
+    const f = formGrid([{ k: 'date', t: 'التاريخ', type: 'date', req: 1 }, { k: 'expected', t: 'تاريخ التوريد المتوقع', type: 'date' }, { k: 'notes', t: 'ملاحظات', full: 1 }], po ? { date: String(po.date).slice(0, 10), expected: po.expected ? String(po.expected).slice(0, 10) : '', notes: po.notes } : { date: today() });
+    const supSel = h('select', { class: 'in' }, h('option', { value: '' }, '— المورد —'), opt(S, x => x.name)); if (po && po.supplier_id) supSel.value = po.supplier_id;
+    const lines = h('div'); const tot = h('b', null, '0');
+    const calc = () => { let t = 0; lines.querySelectorAll('.po-row').forEach(r => { t += (+r.querySelector('.q').value || 0) * (+r.querySelector('.pr').value || 0); }); tot.textContent = fmt(t); };
+    const addLine = (l) => {
+      const it = h('select', { class: 'in', style: { minWidth: '220px' } }, h('option', { value: '' }, '— الصنف —'), opt(items, x => x.code + ' - ' + x.name));
+      const q = h('input', { class: 'in q', type: 'number', min: '0', step: 'any', placeholder: 'الكمية', style: { width: '90px' }, oninput: calc });
+      const pr = h('input', { class: 'in pr', type: 'number', min: '0', step: 'any', placeholder: 'السعر', style: { width: '90px' }, oninput: calc });
+      if (l) { it.value = l.item_id; q.value = +l.qty; pr.value = +l.price; }
+      const row = h('div', { class: 'po-row', style: { display: 'flex', gap: '8px', margin: '4px 0', alignItems: 'center' } }, it, q, pr, h('button', { class: 'btn', onclick: () => { row.remove(); calc(); } }, '✕')); row._it = it; lines.append(row); calc();
+    };
+    (po && po.lines.length ? po.lines : [null]).forEach(addLine);
+    const el = h('div', null, h('label', { class: 'fld' }, h('span', null, 'المورد'), supSel), f.el, h('div', { style: { margin: '10px 0 4px', fontWeight: '700' } }, 'الأصناف'), lines, h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginTop: '6px' } }, btn('➕ سطر', () => addLine(null)), h('span', null, 'الإجمالي:'), tot));
+    modal(po ? 'تعديل أمر شراء ' + po.no : 'أمر شراء جديد', el, [{ t: 'حفظ', kind: 'pri', fn: async (c) => {
+      const b = f.get(); b.supplier_id = supSel.value; b.lines = [...lines.querySelectorAll('.po-row')].map(r => ({ item_id: r._it.value, qty: r.querySelector('.q').value, price: r.querySelector('.pr').value }));
+      if (po) await PUT('/po/' + po.id, b); else await POST('/po', b); c(); toast('تم الحفظ'); draw();
+    } }], { wide: true });
+  };
+  const receive = async (po) => {
+    const whs = await GET('/inv/wh'); const wh = h('select', { class: 'in' }, opt(whs, x => x.name)); const dt = h('input', { class: 'in', type: 'date', value: today() });
+    const rows = po.lines.filter(l => l.qty - l.received > 0.0005).map(l => ({ l, inp: h('input', { class: 'in', type: 'number', min: '0', step: 'any', value: +(l.qty - l.received).toFixed(3), style: { width: '100px' } }) }));
+    const el = h('div', null, h('div', { style: { display: 'flex', gap: '10px', marginBottom: '8px' } }, h('label', null, 'المخزن ', wh), h('label', null, 'تاريخ الاستلام ', dt)),
+      table([{ t: 'الصنف', f: r => r.l.item_code + ' - ' + r.l.item_name }, { t: 'المطلوب', f: r => fmt(r.l.qty, 3), cls: 'num' }, { t: 'المستلم سابقًا', f: r => fmt(r.l.received, 3), cls: 'num' }, { t: 'الاستلام الآن', f: r => r.inp }], rows));
+    modal('استلام أمر الشراء ' + po.no, el, [{ t: 'تأكيد الاستلام', kind: 'pri', fn: async (c) => { await POST('/po/receive', { id: po.id, wh_id: wh.value, date: dt.value, lines: rows.map(r => ({ line_id: r.l.id, qty: r.inp.value })) }); c(); toast('تم الاستلام وتحديث المخزون'); draw(); } }], { wide: true });
+  };
+  const view = async (r) => {
+    const po = await GET('/po/' + r.id); const tot = po.lines.reduce((a, l) => a + l.qty * l.price, 0);
+    const act = (a, msg) => async (c) => { if (msg && !(await confirmBox(msg))) return; await POST('/po/action', { id: po.id, action: a }); c(); toast('تم'); draw(); };
+    const bt = [];
+    if (po.status === 'draft') bt.push({ t: 'اعتماد', kind: 'pri', fn: act('approve') }, { t: 'تعديل', fn: async (c) => { c(); form(po); } }, { t: 'إلغاء الأمر', fn: act('cancel', 'إلغاء أمر الشراء؟') });
+    if (po.status === 'approved' || po.status === 'partial') bt.push({ t: 'استلام', kind: 'pri', fn: async (c) => { c(); receive(po); } });
+    if (po.status === 'approved') bt.push({ t: 'إلغاء الأمر', fn: act('cancel', 'إلغاء أمر الشراء؟') });
+    if (po.status === 'canceled') bt.push({ t: 'إعادة فتح كمسودة', fn: act('reopen') });
+    bt.push({ t: '🖨 طباعة', fn: async () => printPO(po) });
+    if (po.status === 'draft' || po.status === 'canceled') bt.push({ t: 'حذف', fn: async (c) => { if (!(await confirmBox('حذف أمر الشراء؟'))) return; await DEL('/po/' + po.id); c(); toast('تم الحذف'); draw(); } });
+    modal('أمر شراء ' + po.no, h('div', null, h('p', null, h('span', null, 'المورد:'), ' ' + (po.supplier_name || '—') + '  |  ', h('span', null, 'الحالة:'), ' ', h('span', null, PO_ST[po.status])),
+      table([{ t: 'الصنف', f: l => l.item_code + ' - ' + l.item_name }, { t: 'الكمية', f: l => fmt(l.qty, 3), cls: 'num' }, { t: 'السعر', f: l => fmt(l.price), cls: 'num' }, { t: 'الإجمالي', f: l => fmt(l.qty * l.price), cls: 'num' }, { t: 'المستلم', f: l => fmt(l.received, 3), cls: 'num' }], po.lines), h('p', { style: { fontWeight: '700' } }, h('span', null, 'الإجمالي:'), ' ' + fmt(tot)), po.notes ? h('p', null, po.notes) : null), bt, { wide: true });
+  };
+  const draw = async () => {
+    let rows = await GET('/po'); if (!Array.isArray(rows)) rows = [];
+    const open = rows.filter(r => r.status === 'approved' || r.status === 'partial');
+    body.innerHTML = ''; body.append(pageHead('📑 أوامر الشراء', btn('➕ أمر شراء جديد', () => form(null), 'pri'), btn('⬇ تصدير', () => exportChooser())),
+      h('div', { class: 'kpis' }, kpi('أوامر مفتوحة', open.length), kpi('قيمة الأوامر المفتوحة', fmt(open.reduce((a, r) => a + (+r.total || 0), 0))), kpi('مسودات', rows.filter(r => r.status === 'draft').length)),
+      table([{ t: 'الرقم', f: r => h('a', { href: '#', onclick: (e) => { e.preventDefault(); view(r); } }, r.no), csv: r => r.no }, { t: 'التاريخ', f: r => String(r.date).slice(0, 10), csv: r => String(r.date).slice(0, 10) }, { t: 'المورد', f: r => r.supplier_name || '—', csv: r => r.supplier_name || '' }, { t: 'الأسطر', k: 'line_count', cls: 'num' }, { t: 'الإجمالي', f: r => fmt(r.total), csv: r => r.total, cls: 'num' }, { t: 'الاستلام', f: r => (+r.ord_qty ? Math.round(100 * r.rec_qty / r.ord_qty) : 0) + '%', csv: r => r.rec_qty }, { t: 'الحالة', f: r => tag(PO_ST[r.status], r.status === 'received'), csv: r => PO_ST[r.status] }], rows, { empty: 'لا توجد أوامر شراء بعد' }));
+  };
+  await draw(); return root;
+};
+MZ.pages.po = P.po;
+
 /* ---------- Code 128 barcode (SVG, no libraries) + print templates ---------- */
 const C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
 function barcodeSvg(text, h2) {
