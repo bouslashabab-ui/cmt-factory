@@ -129,5 +129,26 @@ body{direction:rtl}`;
     modal('📏 وحدات القياس', h('div', null, h('p', { style: { color: 'var(--mut)', fontSize: '12.5px' } }, 'تظهر هنا كل الوحدات المتاحة في الفواتير والأصناف.'), box, h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } }, inp, btn('➕ إضافة', async () => { const u = inp.value.trim(); if (!u) return; const l = list(); if (l.includes(u)) return toast('موجودة', 'err'); l.push(u); await save(l); inp.value = ''; load(); }))), [{ t: 'إغلاق', fn: (c) => c() }]);
   }
 
-  window.INVP = { dialog, customTpls, saveCustom, curManager, unitManager };
+  /* ---- batch print: several invoices in one print job ---- */
+  async function batch(ids) {
+    if (!ids.length) { toast('اختر فاتورة واحدة على الأقل', 'err'); return; }
+    const ms = []; for (const id of ids) { const r = await GET('/sinv/one?id=' + id); if (r && r.invoice) ms.push(INVT.model(r.invoice, r.lines, r.entry)); }
+    const o = opts(); const mk = (pairs, cur, fn) => { const s = h('select', { class: 'in', onchange: () => fn(s.value) }); s.append(...pairs.map(p => h('option', { value: p[0], selected: String(p[0]) === String(cur) ? 'selected' : null }, p[1]))); return s; };
+    const tpls = Object.keys(INVT.TPLS).map(k => [k, INVT.TPLS[k].n]).concat(customTpls().map(c => [c.id, c.name]));
+    const root = h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } },
+      h('label', null, 'القالب', mk(tpls, o.tpl, v => o.tpl = v)),
+      h('label', null, 'مقاس الورق', mk([['A4', 'A4 (21×29.7)'], ['A5', 'A5 (14.8×21)'], ['Letter', 'Letter'], ['Legal', 'Legal'], ['R80', 'إيصال حراري 80مم']], o.paper, v => o.paper = v)),
+      h('label', null, 'الاتجاه', mk([['port', 'طولي'], ['land', 'عرضي']], o.orient, v => o.orient = v)),
+      h('label', null, 'الهوامش', mk([['none', 'بدون'], ['narrow', 'ضيقة 5مم'], ['normal', 'عادية 10مم'], ['wide', 'واسعة 20مم']], o.margin, v => o.margin = v)),
+      h('p', { style: { gridColumn: '1 / -1', color: 'var(--mut)' } }, 'عدد الفواتير المحددة: ' + ms.length + ' (كل فاتورة في صفحة مستقلة)'));
+    modal('🖨 طباعة مجمّعة', root, [{ t: '🖨 طباعة الآن', kind: 'pri', fn: async (c) => {
+      const css = await cssText();
+      const html = ms.map(m => INVT.renderSheet(tplById(o.tpl), m).outerHTML).join('<div style="page-break-after:always"></div>');
+      const f = h('iframe', { style: { position: 'fixed', right: '-10000px', top: 0, width: '900px', height: '1200px' } }); document.body.append(f);
+      const d = f.contentDocument; d.open(); d.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>${css}\n${pageCSS(o)}</style></head><body>${html}</body></html>`); d.close();
+      setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 30000); }, 400); c();
+    } }, { t: 'إغلاق', fn: (c) => c() }]);
+  }
+
+  window.INVP = { batch, dialog, customTpls, saveCustom, curManager, unitManager };
 })();
