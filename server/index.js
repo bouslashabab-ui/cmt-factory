@@ -415,6 +415,32 @@ async function poApi(req, u, id, body, q, parts) {
   }
   throw new HttpError(405, 'طريقة غير مدعومة');
 }
+// ---------- scheduled backups: one gzip JSON snapshot per Cairo day, kept in the DB (last 7 auto + manual) ----------
+const zlib = require('zlib');
+let lastBackupDay = '';
+const cairoDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+async function takeBackup(kind, user) {
+  const db = C.db(); const [tb] = await db.query('SHOW TABLES'); const names = tb.map(r => Object.values(r)[0]).filter(n => !['backups', 'sessions', 'devices'].includes(n));
+  const data = {}; let rows = 0;
+  for (const n of names) { const [r] = await db.query('SELECT * FROM `' + n + '`'); if (n === 'users') r.forEach(x => { delete x.pass; delete x.password; delete x.pass_hash; delete x.hash; delete x.salt; }); data[n] = r; rows += r.length; }
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify({ created: new Date().toISOString(), tables: data })));
+  await db.query('INSERT INTO backups(day,kind,tables_n,rows_n,size_bytes,data) VALUES(?,?,?,?,?,?)', [cairoDay(), kind, names.length, rows, gz.length, gz]);
+  await db.query("DELETE FROM backups WHERE kind='auto' AND id NOT IN (SELECT id FROM (SELECT id FROM backups WHERE kind='auto' ORDER BY id DESC LIMIT 7) t)");
+  await db.query("DELETE FROM backups WHERE kind='manual' AND id NOT IN (SELECT id FROM (SELECT id FROM backups WHERE kind='manual' ORDER BY id DESC LIMIT 10) t)");
+  if (user) await C.audit(user, 'create', 'backup', 0, kind + ' ' + names.length + ' tables / ' + rows + ' rows');
+  return { tables: names.length, rows, size: gz.length };
+}
+async function autoBackupIfDue(u) {
+  const day = cairoDay(); if (lastBackupDay === day || u.role !== 'admin') return; lastBackupDay = day;
+  try { const [r] = await C.db().query("SELECT COUNT(*) c FROM backups WHERE kind='auto' AND day=?", [day]); if (!r[0].c) await takeBackup('auto', null); } catch (e) { lastBackupDay = ''; console.error('auto backup failed', e.message); }
+}
+async function backupsApi(req, u, id, body, parts) {
+  needAdmin(u); const m = req.method;
+  if (m === 'GET' && parts[2] === 'download' && id) { const [r] = await C.db().query('SELECT day,data FROM backups WHERE id=?', [id]); if (!r[0]) throw new HttpError(404, 'غير موجود'); return { name: 'cmt-backup-' + String(r[0].day).slice(0, 10) + '.json', json: JSON.parse(zlib.gunzipSync(r[0].data).toString()) }; }
+  if (m === 'GET') return Q('SELECT id,day,kind,tables_n,rows_n,size_bytes,created_at FROM backups ORDER BY id DESC');
+  if (m === 'POST') return takeBackup('manual', u);
+  throw new HttpError(405, 'طريقة غير مدعومة');
+}
 async function productivity(q) {
   const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31';
   const W = "COALESCE(CONCAT('e', p.emp_id), CONCAT('l', COALESCE(NULLIF(p.line_name,''),'-')))";
@@ -607,6 +633,7 @@ async function route(req, url, body) {
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
   const HEAD_SCREEN = { po: 'inventory', clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', po: 'inventory', productivity: 'fabric', quality: 'fabric', sizecolor: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  autoBackupIfDue(u);
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
@@ -684,6 +711,7 @@ async function route(req, url, body) {
   if (head === 'receipts') return receiptsApi(req, u, id, body);
   if (head === 'rolls') return rollsApi(q);
   if (head === 'cuts') return cutsApi(req, u, id, body);
+  if (head === 'backups') return backupsApi(req, u, id, body, parts);
   if (head === 'po') return poApi(req, u, id, body, q, parts);
   if (head === 'productivity') return productivity(q);
   if (head === 'quality') return quality(q);
