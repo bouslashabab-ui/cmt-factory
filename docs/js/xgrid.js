@@ -19,10 +19,10 @@ window.XG = (function () {
     const wrap = h('div', { class: 'xg' }, tbl);
     let fr = 0, fc = 0;
 
-    function cellEl(r, c) { return tbody.children[r] && tbody.children[r].querySelectorAll('input')[c]; }
+    function cellEl(r, c) { return tbody.children[r] && tbody.children[r].querySelectorAll('input,select')[c]; }
     function focus(r, c, sel) {
       r = Math.max(0, Math.min(rows.length - 1, r)); c = Math.max(0, Math.min(cols.length - 1, c));
-      const el = cellEl(r, c); if (!el) return; fr = r; fc = c; el.focus(); if (sel !== false) el.select();
+      const el = cellEl(r, c); if (!el) return; fr = r; fc = c; el.focus(); if (sel !== false && el.select) el.select();
       tbody.querySelectorAll('td.on').forEach(td => td.classList.remove('on'));
       el.parentElement.classList.add('on');
     }
