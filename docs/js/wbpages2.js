@@ -201,27 +201,27 @@ P.po = async () => {
     const rows = po.lines.filter(l => l.qty - l.received > 0.0005).map(l => ({ l, inp: h('input', { class: 'in', type: 'number', min: '0', step: 'any', value: +(l.qty - l.received).toFixed(3), style: { width: '100px' } }) }));
     const el = h('div', null, h('div', { style: { display: 'flex', gap: '10px', marginBottom: '8px' } }, h('label', null, 'المخزن ', wh), h('label', null, 'تاريخ الاستلام ', dt)),
       table([{ t: 'الصنف', f: r => r.l.item_code + ' - ' + r.l.item_name }, { t: 'المطلوب', f: r => fmt(r.l.qty, 3), cls: 'num' }, { t: 'المستلم سابقًا', f: r => fmt(r.l.received, 3), cls: 'num' }, { t: 'الاستلام الآن', f: r => r.inp }], rows));
-    modal('استلام أمر الشراء ' + po.no, el, [{ t: 'تأكيد الاستلام', kind: 'pri', fn: async (c) => { await POST('/po/receive', { id: po.id, wh_id: wh.value, date: dt.value, lines: rows.map(r => ({ line_id: r.l.id, qty: r.inp.value })) }); c(); toast('تم الاستلام وتحديث المخزون'); draw(); } }], { wide: true });
+    modal('📑 ' + po.no, el, [{ t: 'تأكيد الاستلام', kind: 'pri', fn: async (c) => { await POST('/po/receive', { id: po.id, wh_id: wh.value, date: dt.value, lines: rows.map(r => ({ line_id: r.l.id, qty: r.inp.value })) }); c(); toast('تم الاستلام وتحديث المخزون'); draw(); } }], { wide: true });
   };
   const view = async (r) => {
     const po = await GET('/po/' + r.id); const tot = po.lines.reduce((a, l) => a + l.qty * l.price, 0);
     const act = (a, msg) => async (c) => { if (msg && !(await confirmBox(msg))) return; await POST('/po/action', { id: po.id, action: a }); c(); toast('تم'); draw(); };
     const bt = [];
     if (po.status === 'draft') bt.push({ t: 'اعتماد', kind: 'pri', fn: act('approve') }, { t: 'تعديل', fn: async (c) => { c(); form(po); } }, { t: 'إلغاء الأمر', fn: act('cancel', 'إلغاء أمر الشراء؟') });
-    if (po.status === 'approved' || po.status === 'partial') bt.push({ t: 'استلام', kind: 'pri', fn: async (c) => { c(); receive(po); } });
+    if (po.status === 'approved' || po.status === 'partial') bt.push({ t: 'استلام البضاعة', kind: 'pri', fn: async (c) => { c(); receive(po); } });
     if (po.status === 'approved') bt.push({ t: 'إلغاء الأمر', fn: act('cancel', 'إلغاء أمر الشراء؟') });
     if (po.status === 'canceled') bt.push({ t: 'إعادة فتح كمسودة', fn: act('reopen') });
     bt.push({ t: '🖨 طباعة', fn: async () => printPO(po) });
     if (po.status === 'draft' || po.status === 'canceled') bt.push({ t: 'حذف', fn: async (c) => { if (!(await confirmBox('حذف أمر الشراء؟'))) return; await DEL('/po/' + po.id); c(); toast('تم الحذف'); draw(); } });
-    modal('أمر شراء ' + po.no, h('div', null, h('p', null, h('span', null, 'المورد:'), ' ' + (po.supplier_name || '—') + '  |  ', h('span', null, 'الحالة:'), ' ', h('span', null, PO_ST[po.status])),
-      table([{ t: 'الصنف', f: l => l.item_code + ' - ' + l.item_name }, { t: 'الكمية', f: l => fmt(l.qty, 3), cls: 'num' }, { t: 'السعر', f: l => fmt(l.price), cls: 'num' }, { t: 'الإجمالي', f: l => fmt(l.qty * l.price), cls: 'num' }, { t: 'المستلم', f: l => fmt(l.received, 3), cls: 'num' }], po.lines), h('p', { style: { fontWeight: '700' } }, h('span', null, 'الإجمالي:'), ' ' + fmt(tot)), po.notes ? h('p', null, po.notes) : null), bt, { wide: true });
+    modal('📑 ' + po.no, h('div', null, h('p', null, h('span', null, 'المورد:'), ' ' + (po.supplier_name || '—') + '  |  ', h('span', null, 'الحالة:'), ' ', h('span', null, PO_ST[po.status])),
+      table([{ t: 'الصنف', f: l => l.item_code + ' - ' + l.item_name }, { t: 'الكمية', f: l => fmt(l.qty, 3), cls: 'num' }, { t: 'السعر', f: l => fmt(l.price), cls: 'num' }, { t: 'الإجمالي', f: l => fmt(l.qty * l.price), cls: 'num' }, { t: 'الكمية المستلمة', f: l => fmt(l.received, 3), cls: 'num' }], po.lines), h('p', { style: { fontWeight: '700' } }, h('span', null, 'الإجمالي:'), ' ' + fmt(tot)), po.notes ? h('p', null, po.notes) : null), bt, { wide: true });
   };
   const draw = async () => {
     let rows = await GET('/po'); if (!Array.isArray(rows)) rows = [];
     const open = rows.filter(r => r.status === 'approved' || r.status === 'partial');
     body.innerHTML = ''; body.append(pageHead('📑 أوامر الشراء', btn('➕ أمر شراء جديد', () => form(null), 'pri'), btn('⬇ تصدير', () => exportChooser())),
       h('div', { class: 'kpis' }, kpi('أوامر مفتوحة', open.length), kpi('قيمة الأوامر المفتوحة', fmt(open.reduce((a, r) => a + (+r.total || 0), 0))), kpi('مسودات', rows.filter(r => r.status === 'draft').length)),
-      table([{ t: 'الرقم', f: r => h('a', { href: '#', onclick: (e) => { e.preventDefault(); view(r); } }, r.no), csv: r => r.no }, { t: 'التاريخ', f: r => String(r.date).slice(0, 10), csv: r => String(r.date).slice(0, 10) }, { t: 'المورد', f: r => r.supplier_name || '—', csv: r => r.supplier_name || '' }, { t: 'الأسطر', k: 'line_count', cls: 'num' }, { t: 'الإجمالي', f: r => fmt(r.total), csv: r => r.total, cls: 'num' }, { t: 'الاستلام', f: r => (+r.ord_qty ? Math.round(100 * r.rec_qty / r.ord_qty) : 0) + '%', csv: r => r.rec_qty }, { t: 'الحالة', f: r => tag(PO_ST[r.status], r.status === 'received'), csv: r => PO_ST[r.status] }], rows, { empty: 'لا توجد أوامر شراء بعد' }));
+      table([{ t: 'الرقم', f: r => h('a', { href: '#', onclick: (e) => { e.preventDefault(); view(r); } }, r.no), csv: r => r.no }, { t: 'التاريخ', f: r => String(r.date).slice(0, 10), csv: r => String(r.date).slice(0, 10) }, { t: 'المورد', f: r => r.supplier_name || '—', csv: r => r.supplier_name || '' }, { t: 'الأسطر', k: 'line_count', cls: 'num' }, { t: 'الإجمالي', f: r => fmt(r.total), csv: r => r.total, cls: 'num' }, { t: 'نسبة الاستلام', f: r => (+r.ord_qty ? Math.round(100 * r.rec_qty / r.ord_qty) : 0) + '%', csv: r => r.rec_qty }, { t: 'الحالة', f: r => tag(PO_ST[r.status], r.status === 'received'), csv: r => PO_ST[r.status] }], rows, { empty: 'لا توجد أوامر شراء بعد' }));
   };
   await draw(); return root;
 };
