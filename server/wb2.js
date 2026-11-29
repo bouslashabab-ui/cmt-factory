@@ -123,6 +123,11 @@ async function assistant() {
   pays.forEach(p => { const k = [p.client_id, dstr(p.date), nn(p.amount)].join('|'); if (pk[k]) add('warn', 'تكرار', 'دفعة مكررة؟ ' + p.client_name + ' ' + dstr(p.date) + ' بمبلغ ' + nn(p.amount) + '.', p.id); pk[k] = 1; });
   (await aging()).forEach(a => { if (a.credit > 0) add('info', 'الحسابات', 'العميل ' + a.name + ': مدفوع زيادة ' + a.credit + ' عن المستحق (رصيد دائن).', a.client_id);
     if (a.b60 + a.b90 > 0 || (a.oldest_days !== null && a.oldest_days > L.aging)) add('warn', 'الحسابات', 'العميل ' + a.name + ': مستحقات متأخرة أكثر من ' + L.aging + ' يوم (إجمالي المتبقي ' + a.total + ').', a.client_id); });
+  // low stock vs reorder level
+  try {
+    const inv = await Q("SELECT i.id,i.code,i.name,i.unit,i.min_qty,COALESCE(SUM(CASE WHEN m.kind IN ('out','trout') THEN -m.qty ELSE m.qty END),0) bal FROM inv_items i LEFT JOIN inv_moves m ON m.item_id=i.id WHERE i.active=1 AND i.min_qty>0 GROUP BY i.id,i.code,i.name,i.unit,i.min_qty");
+    inv.forEach(i => { const b = nn(i.bal), mn = nn(i.min_qty); if (b <= mn) add(b <= 0 ? 'err' : 'warn', 'المخزون', 'صنف ' + i.code + ' ' + i.name + ': الرصيد ' + b + ' ' + (i.unit || '') + ' وحد إعادة الطلب ' + mn + '. المطلوب شراؤه ' + r2(mn - b) + ' على الأقل.', i.id); });
+  } catch (e) { /* inventory tables optional */ }
   // stages
   ((await stagesApi({ method: 'GET' })).rows).forEach(s => { if (s.stage !== 'تم التسليم' && s.days_in_stage > L.stage) add('warn', 'الإنتاج', 'قصة ' + s.code + ' واقفة في "' + s.stage + '" منذ ' + s.days_in_stage + ' يوم.', s.code); });
   // payroll for the current month
