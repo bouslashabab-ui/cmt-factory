@@ -13,7 +13,8 @@ const SIMPLE = {
   clients: { cols: ['code', 'name', 'phone', 'address', 'notes', 'active'], used: ['receipts', 'cuts', 'deliveries', 'invoices', 'payments', 'models'], order: 'name' },
   models: { cols: ['code', 'name', 'client_id', 'description', 'price', 'active'], used: ['cuts'], order: 'code' },
   stages: { cols: ['name', 'seq', 'active', 'piece_rate'], used: ['prod_logs'], order: 'seq,id' },
-  payments: { cols: ['client_id', 'date', 'amount', 'method', 'notes', 'doc_no'], used: [], order: 'date DESC,id DESC' }
+  payments: { cols: ['client_id', 'date', 'amount', 'method', 'notes', 'doc_no'], used: [], order: 'date DESC,id DESC' },
+  model_bom: { cols: ['model_id', 'item', 'qty', 'unit', 'unit_cost', 'notes'], used: [], order: 'id' }
 };
 const USEDCOL = { receipts: 'client_id', cuts: 'client_id', deliveries: 'client_id', invoices: 'client_id', payments: 'client_id', models: 'client_id', prod_logs: 'stage_id' };
 const SIMPLE_USEDCOL = { models: { cuts: 'model_id' } };
@@ -179,6 +180,7 @@ async function simple(req, u, head, id, body, q) {
     if (id) { const r = await Q('SELECT * FROM `' + head + '` WHERE id=?', [id]); if (!r[0]) throw new HttpError(404, 'غير موجود'); return r[0]; }
     let sql = 'SELECT * FROM `' + head + '`', p = [];
     if (q.client_id && ['models', 'payments'].includes(head)) { sql += ' WHERE client_id=?'; p.push(+q.client_id); }
+    if (q.model_id && head === 'model_bom') { sql += ' WHERE model_id=?'; p.push(+q.model_id); }
     return Q(sql + ' ORDER BY ' + cfg.order, p);
   }
   needWrite(u);
@@ -191,6 +193,7 @@ async function simple(req, u, head, id, body, q) {
   if (head === 'clients') { if (m === 'POST' || 'name' in o) { o.name = str(o.name, 160, 'الاسم', true); } if (m === 'POST' || 'code' in o) o.code = str(o.code, 30, 'الكود', true); }
   if (head === 'models') { if (m === 'POST' || 'name' in o) o.name = str(o.name, 160, 'الاسم', true); if (m === 'POST' || 'code' in o) o.code = str(o.code, 40, 'الكود', true); if ('price' in o) o.price = Math.max(0, r2(o.price || 0)); }
   if (head === 'stages') { o.name = str(o.name, 80, 'الاسم', true); o.seq = int(o.seq ?? 1, 'الترتيب'); }
+  if (head === 'model_bom') { if (m === 'POST' || 'item' in o) o.item = str(o.item, 160, 'الخامة', true); if (m === 'POST' && !o.model_id) throw bad('اختر الموديل'); if ('qty' in o) o.qty = Math.max(0, +o.qty || 0); if ('unit_cost' in o) o.unit_cost = Math.max(0, +o.unit_cost || 0); if ('unit' in o) o.unit = str(o.unit, 30); if ('notes' in o) o.notes = str(o.notes, 255); }
   if (head === 'payments') { if (!isDate(o.date)) throw bad('التاريخ غير صحيح'); o.amount = r2(pos(o.amount, 'المبلغ')); if (!o.client_id) throw bad('اختر العميل'); }
   if (m === 'POST') {
     const keys = Object.keys(o); if (!keys.length) throw bad('لا توجد بيانات');
@@ -515,7 +518,7 @@ async function route(req, url, body) {
   if (head === 'device-forget' && m === 'POST') return deviceForget(body);
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
-  const HEAD_SCREEN = { clients: 'masters', models: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  const HEAD_SCREEN = { clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
