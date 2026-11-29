@@ -23,6 +23,8 @@ async function initDb() {
   for (const s of SCHEMA) await pool.query(s);
   try { await pool.query("ALTER TABLE clients ADD COLUMN tax_no VARCHAR(60) NOT NULL DEFAULT ''"); } catch (e) { /* exists */ }
   await pool.query('CREATE TABLE IF NOT EXISTS model_bom(id INT AUTO_INCREMENT PRIMARY KEY, model_id INT NOT NULL, item VARCHAR(160) NOT NULL, qty DECIMAL(14,4) NOT NULL DEFAULT 0, unit VARCHAR(30), unit_cost DECIMAL(14,4) NOT NULL DEFAULT 0, notes VARCHAR(255), INDEX(model_id))');
+  await pool.query("CREATE TABLE IF NOT EXISTS purchase_orders(id INT AUTO_INCREMENT PRIMARY KEY, no VARCHAR(30) NOT NULL UNIQUE, supplier_id INT NULL, date DATE NOT NULL, expected DATE NULL, status VARCHAR(12) NOT NULL DEFAULT 'draft', notes VARCHAR(255), created_by INT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)");
+  await pool.query('CREATE TABLE IF NOT EXISTS po_lines(id INT AUTO_INCREMENT PRIMARY KEY, po_id INT NOT NULL, item_id INT NOT NULL, qty DECIMAL(14,3) NOT NULL, price DECIMAL(14,4) NOT NULL DEFAULT 0, received DECIMAL(14,3) NOT NULL DEFAULT 0, INDEX(po_id))');
   try { await pool.query('ALTER TABLE prod_logs ADD COLUMN emp_id INT NULL'); } catch (e) { /* exists */ }
   try { await pool.query('ALTER TABLE prod_logs ADD COLUMN defect_reason VARCHAR(80) NULL'); } catch (e) { /* exists */ }
   try { await pool.query('ALTER TABLE stages ADD COLUMN piece_rate DECIMAL(12,3) NOT NULL DEFAULT 0'); } catch (e) { /* exists */ }
