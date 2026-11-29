@@ -1383,6 +1383,8 @@
     'صنف': 'items',
     'اكتب الكمية الفعلية للأصناف التي جردتها فقط. الفروق تُسجَّل كحركات تسوية بمتوسط التكلفة وتظهر في كارت الصنف.': 'Enter the actual quantity only for the items you counted. Differences are recorded as adjustment transactions at average cost and appear in the item card.',
     'أو': 'or',
+    'نسبة الاستلام': 'Received %',
+    'استلام البضاعة': 'Receive goods',
     'الحالة:': 'Status:',
     'المورد:': 'Supplier:',
     'أوامر الشراء': 'Purchase Orders',
