@@ -59,10 +59,24 @@ window.XG = (function () {
           if (c.type === 'calc') { tr.append(h('td', { class: 'xg-tot num' }, fmt(r.total || 0))); return; }
           if (c.type === 'unit') {
             const us = (window.MZUNIT ? MZUNIT.list() : []);
-            const usel = h('select', { class: 'xg-u', onchange: () => { r._unit = usel.value; if (opts.onChange) opts.onChange(rows); } });
+            const usel = h('select', { class: 'xg-u', onchange: async () => {
+              if (usel.value === '__new__') {
+                usel.value = r._unit || '';
+                const u = (prompt('اسم الوحدة الجديدة (مثال: طوبة):') || '').trim();
+                if (!u) return;
+                try {
+                  const l = JSON.parse(MZ.settings.units_list || '[]');
+                  if (!l.includes(u)) { l.push(u); await PUT('/settings', { units_list: JSON.stringify(l) }); MZ.settings.units_list = JSON.stringify(l); }
+                  r._unit = u; render(); if (opts.onChange) opts.onChange(rows);
+                } catch (e) { toast && toast('تعذر حفظ الوحدة', 'err'); }
+                return;
+              }
+              r._unit = usel.value; if (opts.onChange) opts.onChange(rows);
+            } });
             usel.append(h('option', { value: '' }, '—'));
             us.forEach(u => usel.append(h('option', { value: u, selected: u === r._unit ? 'selected' : null }, u)));
             if (r._unit && !us.includes(r._unit)) usel.append(h('option', { value: r._unit, selected: 'selected' }, r._unit));
+            usel.append(h('option', { value: '__new__' }, '➕ وحدة جديدة…'));
             tr.append(h('td', { class: 'xg-unit' }, usel)); return;
           }
           const inp = h('input', { class: 'xgc' + (c.type === 'num' ? ' num' : ''), value: r[c.key] == null ? '' : String(c.type === 'item' && r.item_id && opts.items ? (() => { const m = opts.items.find(i => i.id === r.item_id); return m ? m.code + ' — ' + m.name : r[c.key]; })() : r[c.key]), inputmode: c.type === 'num' ? 'decimal' : 'text' });
