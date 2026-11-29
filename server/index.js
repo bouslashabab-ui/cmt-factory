@@ -336,6 +336,21 @@ async function quality(q) {
   const st = fin(stage), tot = st.reduce((a, x) => ({ ok: a.ok + x.ok, df: a.df + x.df }), { ok: 0, df: 0 });
   return { stage: st, model: fin(model), worker: fin(worker), reason: reason.map(x => ({ name: x.name, df: +x.df })), totals: { ok: tot.ok, df: tot.df, rate: tot.ok + tot.df ? Math.round(1000 * tot.df / (tot.ok + tot.df)) / 10 : null } };
 }
+async function sizecolor(q) {
+  let where = '1=1', pr = [];
+  if (q.cut_id) { where += ' AND y.cut_id=?'; pr.push(+q.cut_id); }
+  if (q.model_id) { where += ' AND t.model_id=?'; pr.push(+q.model_id); }
+  const lay = await Q("SELECT y.cut_id, COALESCE(NULLIF(l.color,''),'-') color, SUM(y.layers) layers FROM cut_layers y JOIN rolls l ON l.id=y.roll_id JOIN cuts t ON t.id=y.cut_id WHERE " + where + " GROUP BY y.cut_id, color", pr);
+  const sz = await Q('SELECT z.cut_id, z.size, z.ratio FROM cut_sizes z JOIN cuts t ON t.id=z.cut_id WHERE ' + where.replace(/y\.cut_id/g, 'z.cut_id'), pr);
+  const colors = [], sizes = [], cell = {};
+  const bySz = {}; sz.forEach(z => { (bySz[z.cut_id] = bySz[z.cut_id] || []).push(z); });
+  lay.forEach(l => { (bySz[l.cut_id] || []).forEach(z => {
+    if (!colors.includes(l.color)) colors.push(l.color); if (!sizes.includes(z.size)) sizes.push(z.size);
+    const k = l.color + '|' + z.size; cell[k] = (cell[k] || 0) + (+l.layers) * (+z.ratio); }); });
+  const rows = colors.map(c => { const v = sizes.map(z => cell[c + '|' + z] || 0); return { color: c, cells: v, total: v.reduce((a, b) => a + b, 0) }; });
+  const coltot = sizes.map((z, i) => rows.reduce((a, r) => a + r.cells[i], 0));
+  return { sizes, rows, coltot, total: coltot.reduce((a, b) => a + b, 0) };
+}
 async function productivity(q) {
   const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31';
   const W = "COALESCE(CONCAT('e', p.emp_id), CONCAT('l', COALESCE(NULLIF(p.line_name,''),'-')))";
@@ -527,7 +542,7 @@ async function route(req, url, body) {
   if (head === 'device-forget' && m === 'POST') return deviceForget(body);
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
-  const HEAD_SCREEN = { clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', quality: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  const HEAD_SCREEN = { clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', quality: 'fabric', sizecolor: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
@@ -607,6 +622,7 @@ async function route(req, url, body) {
   if (head === 'cuts') return cutsApi(req, u, id, body);
   if (head === 'productivity') return productivity(q);
   if (head === 'quality') return quality(q);
+  if (head === 'sizecolor') return sizecolor(q);
   if (head === 'prod') return prodApi(req, u, id, body, q);
   if (head === 'deliveries') return deliveriesApi(req, u, id, body);
   if (head === 'invoices') return invoicesApi(req, u, id, body);
