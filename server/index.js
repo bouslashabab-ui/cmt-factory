@@ -351,6 +351,70 @@ async function sizecolor(q) {
   const coltot = sizes.map((z, i) => rows.reduce((a, r) => a + r.cells[i], 0));
   return { sizes, rows, coltot, total: coltot.reduce((a, b) => a + b, 0) };
 }
+// ---------- purchase orders: draft -> approved -> (partial) -> received, receiving posts inventory "in" moves ----------
+async function poApi(req, u, id, body, q, parts) {
+  const m = req.method, sub = parts[1];
+  const lineRows = (po) => Q('SELECT l.*, i.code item_code, i.name item_name, i.unit FROM po_lines l JOIN inv_items i ON i.id=l.item_id WHERE l.po_id=? ORDER BY l.id', [po]);
+  if (m === 'GET') {
+    if (id) { const [h] = await Q('SELECT p.*, s.name supplier_name, s.phone supplier_phone FROM purchase_orders p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?', [id]); if (!h) throw new HttpError(404, 'غير موجود'); h.lines = await lineRows(id); return h; }
+    return Q('SELECT p.*, s.name supplier_name, (SELECT COUNT(*) FROM po_lines l WHERE l.po_id=p.id) line_count, (SELECT COALESCE(SUM(l.qty*l.price),0) FROM po_lines l WHERE l.po_id=p.id) total, (SELECT COALESCE(SUM(l.received),0) FROM po_lines l WHERE l.po_id=p.id) rec_qty, (SELECT COALESCE(SUM(l.qty),0) FROM po_lines l WHERE l.po_id=p.id) ord_qty FROM purchase_orders p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.date DESC, p.id DESC LIMIT 500');
+  }
+  needWrite(u);
+  const readLines = async (conn, b) => {
+    const L = (Array.isArray(b.lines) ? b.lines : []).filter(l => l && l.item_id); if (!L.length) throw bad('أضف صنفًا واحدًا على الأقل');
+    const out = []; for (const l of L) { const [it] = await conn.query('SELECT id FROM inv_items WHERE id=?', [+l.item_id]); if (!it[0]) throw bad('صنف غير موجود'); const pr = Number(l.price || 0); if (!(pr >= 0)) throw bad('السعر غير صحيح'); out.push({ item_id: it[0].id, qty: pos(l.qty, 'الكمية'), price: pr }); }
+    return out;
+  };
+  const hdr = (b) => { if (!isDate(b.date)) throw bad('التاريخ غير صحيح'); if (b.expected && !isDate(b.expected)) throw bad('تاريخ التوريد غير صحيح'); return { supplier_id: +b.supplier_id || null, date: b.date, expected: b.expected || null, notes: str(b.notes, 255) }; };
+  if (m === 'POST' && sub === 'action') {
+    const [p] = await Q('SELECT * FROM purchase_orders WHERE id=?', [+body.id]); if (!p) throw new HttpError(404, 'غير موجود');
+    const a = body.action, st = p.status;
+    const ok = (a === 'approve' && st === 'draft') || (a === 'cancel' && ['draft', 'approved'].includes(st)) || (a === 'reopen' && st === 'canceled');
+    if (!ok) throw bad('لا يمكن تنفيذ هذه العملية على أمر الشراء وهو بحالة: ' + st);
+    const ns = a === 'approve' ? 'approved' : a === 'cancel' ? 'canceled' : 'draft';
+    await C.db().query('UPDATE purchase_orders SET status=? WHERE id=?', [ns, p.id]); await C.audit(u, 'update', 'po', p.id, p.no + ' ' + a); return { ok: true, status: ns };
+  }
+  if (m === 'POST' && sub === 'receive') {
+    return C.tx(async (conn) => {
+      const [pp] = await conn.query('SELECT * FROM purchase_orders WHERE id=? FOR UPDATE', [+body.id]); const p = pp[0]; if (!p) throw new HttpError(404, 'غير موجود');
+      if (!['approved', 'partial'].includes(p.status)) throw bad('أمر الشراء يجب أن يكون معتمدًا للاستلام');
+      if (!isDate(body.date)) throw bad('التاريخ غير صحيح');
+      const gl = await C.getSettings(); const lb = String(gl.lock_before || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(lb) && body.date < lb) throw new HttpError(423, 'الفترة مقفلة قبل ' + lb);
+      const [wh] = await conn.query('SELECT id FROM inv_wh WHERE id=?', [+body.wh_id]); if (!wh[0]) throw bad('اختر المخزن');
+      let n = 0;
+      for (const r of (Array.isArray(body.lines) ? body.lines : [])) {
+        const q2 = Number(r.qty); if (!(q2 > 0)) continue;
+        const [ll] = await conn.query('SELECT * FROM po_lines WHERE id=? AND po_id=? FOR UPDATE', [+r.line_id, p.id]); const l = ll[0]; if (!l) throw bad('سطر غير موجود');
+        if (q2 > Number(l.qty) - Number(l.received) + 0.0005) throw bad('الكمية المستلمة أكبر من المتبقي في أحد الأسطر');
+        const [ir] = await conn.query('INSERT INTO inv_moves(date,item_id,wh_id,kind,qty,unit_cost,ref,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)', [body.date, l.item_id, wh[0].id, 'in', q2, l.price, p.no, 'استلام أمر شراء', u.id]);
+        if (p.supplier_id) { try { await conn.query('UPDATE inv_moves SET supplier_id=? WHERE id=?', [p.supplier_id, ir.insertId]); } catch (e) { /* column added by accounting module */ } }
+        await conn.query('UPDATE po_lines SET received=received+? WHERE id=?', [q2, l.id]); n++;
+      }
+      if (!n) throw bad('أدخل كمية مستلمة لسطر واحد على الأقل');
+      const [rest] = await conn.query('SELECT COUNT(*) c FROM po_lines WHERE po_id=? AND received < qty - 0.0005', [p.id]);
+      const ns = rest[0].c ? 'partial' : 'received'; await conn.query('UPDATE purchase_orders SET status=? WHERE id=?', [ns, p.id]);
+      await C.audit(u, 'update', 'po', p.id, p.no + ' receive ' + n + ' lines', conn); return { ok: true, status: ns };
+    });
+  }
+  if (m === 'POST') return C.tx(async (conn) => {
+    const hh = hdr(body), L = await readLines(conn, body); const n = await C.nextSeq(conn, 'PO'); const no = 'PO-' + C.pad(n);
+    const [r] = await conn.query('INSERT INTO purchase_orders(no,supplier_id,date,expected,notes,created_by) VALUES(?,?,?,?,?,?)', [no, hh.supplier_id, hh.date, hh.expected, hh.notes, u.id]);
+    for (const l of L) await conn.query('INSERT INTO po_lines(po_id,item_id,qty,price) VALUES(?,?,?,?)', [r.insertId, l.item_id, l.qty, l.price]);
+    await C.audit(u, 'create', 'po', r.insertId, no, conn); return { id: r.insertId, no };
+  });
+  if (m === 'PUT' && id) return C.tx(async (conn) => {
+    const [pp] = await conn.query('SELECT * FROM purchase_orders WHERE id=? FOR UPDATE', [id]); const p = pp[0]; if (!p) throw new HttpError(404, 'غير موجود'); if (p.status !== 'draft') throw bad('التعديل متاح لأمر الشراء المسودة فقط');
+    const hh = hdr(body), L = await readLines(conn, body);
+    await conn.query('UPDATE purchase_orders SET supplier_id=?, date=?, expected=?, notes=? WHERE id=?', [hh.supplier_id, hh.date, hh.expected, hh.notes, id]);
+    await conn.query('DELETE FROM po_lines WHERE po_id=?', [id]); for (const l of L) await conn.query('INSERT INTO po_lines(po_id,item_id,qty,price) VALUES(?,?,?,?)', [id, l.item_id, l.qty, l.price]);
+    await C.audit(u, 'update', 'po', id, p.no, conn); return { ok: true };
+  });
+  if (m === 'DELETE' && id) {
+    const [p] = await Q('SELECT * FROM purchase_orders WHERE id=?', [id]); if (!p) throw new HttpError(404, 'غير موجود'); if (p.status !== 'draft' && p.status !== 'canceled') throw bad('الحذف متاح للمسودة أو الملغي فقط');
+    await C.db().query('DELETE FROM po_lines WHERE po_id=?', [id]); await C.db().query('DELETE FROM purchase_orders WHERE id=?', [id]); await C.audit(u, 'delete', 'po', id, p.no); return { ok: true };
+  }
+  throw new HttpError(405, 'طريقة غير مدعومة');
+}
 async function productivity(q) {
   const d1 = isDate(q.from) ? q.from : '1900-01-01', d2 = isDate(q.to) ? q.to : '2999-12-31';
   const W = "COALESCE(CONCAT('e', p.emp_id), CONCAT('l', COALESCE(NULLIF(p.line_name,''),'-')))";
@@ -542,7 +606,7 @@ async function route(req, url, body) {
   if (head === 'device-forget' && m === 'POST') return deviceForget(body);
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
-  const HEAD_SCREEN = { clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', quality: 'fabric', sizecolor: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  const HEAD_SCREEN = { po: 'inventory', clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', po: 'inventory', productivity: 'fabric', quality: 'fabric', sizecolor: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');
   const id = parts[1] && /^\d+$/.test(parts[1]) ? +parts[1] : null;
@@ -620,6 +684,7 @@ async function route(req, url, body) {
   if (head === 'receipts') return receiptsApi(req, u, id, body);
   if (head === 'rolls') return rollsApi(q);
   if (head === 'cuts') return cutsApi(req, u, id, body);
+  if (head === 'po') return poApi(req, u, id, body, q, parts);
   if (head === 'productivity') return productivity(q);
   if (head === 'quality') return quality(q);
   if (head === 'sizecolor') return sizecolor(q);
