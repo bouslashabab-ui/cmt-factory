@@ -52,7 +52,14 @@
       const showSettle = type === 'return' || type === 'purchase';
       stSel = sel([['cash', 'نقدي'], ['credit', 'آجل']], stSel ? stSel.value : (pre ? pre.invoice.settle : null), { class: 'in', onchange: glPreview });
       const curList = MZCUR.list();
-      curSel = sel(curList.map(c => [c.code, c.code + ' — ' + c.name]), curSel ? curSel.value : (pre && pre.invoice.currency ? pre.invoice.currency : curList[0].code), { class: 'in', onchange: () => { rateIn.value = String(MZCUR.rate(curSel.value)); rateIn.disabled = curSel.value === MZCUR.base(); } });
+      curSel = sel(curList.map(c => [c.code, c.code + ' — ' + c.name]).concat([['__new__', '➕ عملة جديدة…']]), curSel && curSel.value && curSel.value !== '__new__' ? curSel.value : (pre && pre.invoice.currency ? pre.invoice.currency : curList[0].code), { class: 'in', onchange: () => {
+        if (curSel.value === '__new__') {
+          curSel.value = MZCUR.base();
+          INVP.curManager(() => { buildHead(); const l = MZCUR.list(); curSel.value = l[l.length - 1].code; rateIn.value = String(MZCUR.rate(curSel.value)); rateIn.disabled = curSel.value === MZCUR.base(); });
+          return;
+        }
+        rateIn.value = String(MZCUR.rate(curSel.value)); rateIn.disabled = curSel.value === MZCUR.base();
+      } });
       return h('div', { class: 'sinv-head' },
         h('label', null, isP ? 'المورد' : 'العميل', party),
         h('label', null, 'التاريخ', dateIn),
