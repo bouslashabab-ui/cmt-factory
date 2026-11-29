@@ -66,7 +66,7 @@ P.expenses = async () => {
     const rows = await GET('/expenses'); root.innerHTML = '';
     const tot = rows.reduce((a, r) => a + Number(r.amount), 0);
     root.append(pageHead('💸 المصروفات', canW() ? btn('➕ مصروف جديد', () => edit(null), 'pri') : null, btn('⬇ تصدير', () => exportChooser())), h('div', { class: 'kpis' }, kpi('إجمالي المصروفات', fmt(tot))),
-      table([{ t: 'التاريخ', f: r => dt(r.date) }, { t: 'أمر القص', f: r => r.cut_code || 'مصروف عام' }, { t: 'البند', k: 'category' }, { t: 'المبلغ', f: r => fmt(r.amount), cls: 'num' }, { t: 'ملاحظات', k: 'notes' }, canW() ? { t: '', f: r => h('span', null, btn('تعديل', () => edit(r), 'sm'), ' ', delBtn('/expenses', render)(r)) } : null].filter(Boolean), rows, { empty: 'لا توجد مصروفات' }));
+      table([{ t: 'التاريخ', f: r => dt(r.date) }, { t: 'أمر القص', f: r => r.cut_code || 'مصروف عام' }, { t: 'البند', k: 'category' }, { t: 'المبلغ', f: r => fmt(r.amount), cls: 'num' }, { t: 'ملاحظات', k: 'notes' }, { t: '📎', f: r => ATT.btn('expense', r.id), csv: () => '' }, canW() ? { t: '', f: r => h('span', null, btn('تعديل', () => edit(r), 'sm'), ' ', delBtn('/expenses', render)(r)) } : null].filter(Boolean), rows, { empty: 'لا توجد مصروفات' }));
   };
   const edit = (r) => {
     const f = formGrid([{ k: 'date', t: 'التاريخ', type: 'date', def: today() }, { k: 'cut_code', t: 'أمر القص (اتركه فارغاً لمصروف عام)', type: 'select', options: [{ v: '', t: '— مصروف عام —' }, ...codes.map(c => ({ v: c, t: c }))] }, { k: 'category', t: 'البند', type: 'select', options: EXP_CATS.map(c => ({ v: c, t: c })), def: 'خيوط' }, { k: 'amount', t: 'المبلغ', type: 'number', req: 1 }, { k: 'notes', t: 'ملاحظات', full: 1 }], r || { date: today() });
@@ -211,7 +211,7 @@ P.po = async () => {
     if (po.status === 'approved' || po.status === 'partial') bt.push({ t: 'استلام البضاعة', kind: 'pri', fn: async (c) => { c(); receive(po); } });
     if (po.status === 'approved') bt.push({ t: 'إلغاء الأمر', fn: act('cancel', 'إلغاء أمر الشراء؟') });
     if (po.status === 'canceled') bt.push({ t: 'إعادة فتح كمسودة', fn: act('reopen') });
-    bt.push({ t: '🖨 طباعة', fn: async () => printPO(po) });
+    bt.push({ t: '📎 المرفقات', fn: async () => ATT.open('po', po.id) }, { t: '🖨 طباعة', fn: async () => printPO(po) });
     if (po.status === 'draft' || po.status === 'canceled') bt.push({ t: 'حذف', fn: async (c) => { if (!(await confirmBox('حذف أمر الشراء؟'))) return; await DEL('/po/' + po.id); c(); toast('تم الحذف'); draw(); } });
     modal('📑 ' + po.no, h('div', null, h('p', null, h('span', null, 'المورد:'), ' ' + (po.supplier_name || '—') + '  |  ', h('span', null, 'الحالة:'), ' ', h('span', null, PO_ST[po.status])),
       table([{ t: 'الصنف', f: l => l.item_code + ' - ' + l.item_name }, { t: 'الكمية', f: l => fmt(l.qty, 3), cls: 'num' }, { t: 'السعر', f: l => fmt(l.price), cls: 'num' }, { t: 'الإجمالي', f: l => fmt(l.qty * l.price), cls: 'num' }, { t: 'الكمية المستلمة', f: l => fmt(l.received, 3), cls: 'num' }], po.lines), h('p', { style: { fontWeight: '700' } }, h('span', null, 'الإجمالي:'), ' ' + fmt(tot)), po.notes ? h('p', null, po.notes) : null), bt, { wide: true });
@@ -243,6 +243,33 @@ P.backups = async () => {
   await draw(); return root;
 };
 MZ.pages.backups = P.backups;
+
+/* ---------- Attachments (images / PDF) ---------- */
+const ATT = window.ATT = {
+  btn: (type, id) => h('button', { class: 'btn sm', title: 'المرفقات', onclick: (e) => { e.stopPropagation(); ATT.open(type, id); } }, '📎'),
+  fileB64: (f) => new Promise((res, rej) => {
+    const fr = new FileReader(); fr.onerror = () => rej(new Error('تعذر قراءة الملف'));
+    fr.onload = () => {
+      const url = fr.result;
+      if (!/^image\//.test(f.type) || f.size < 350000) return res({ mime: f.type, b64: url.split(',')[1] });
+      const im = new Image(); im.onerror = () => res({ mime: f.type, b64: url.split(',')[1] });
+      im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); res({ mime: 'image/jpeg', b64: c.toDataURL('image/jpeg', 0.82).split(',')[1] }); };
+      im.src = url;
+    };
+    fr.readAsDataURL(f);
+  }),
+  open: async (type, id) => {
+    const box = h('div'); let m;
+    const view = async (r) => { const d = await GET('/attach/' + r.id); const bin = atob(d.b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u8], { type: d.mime })); if (/^image\//.test(d.mime)) modal(d.name, h('img', { src: url, style: { maxWidth: '100%', display: 'block', margin: '0 auto' } }), null, { wide: true }); else window.open(url, '_blank'); };
+    const draw = async () => {
+      let rows = await GET('/attach?type=' + type + '&ref_id=' + id); if (!Array.isArray(rows)) rows = [];
+      const inp = h('input', { type: 'file', accept: 'image/*,application/pdf', style: { display: 'none' }, onchange: async () => { const f = inp.files[0]; if (!f) return; if (!/^image\//.test(f.type) && f.type !== 'application/pdf') { toast('الأنواع المسموحة: صور أو PDF', 'err'); return; } const o = await ATT.fileB64(f); await POST('/attach', { type, ref_id: id, name: f.name, mime: o.mime, b64: o.b64 }); toast('تم رفع المرفق'); draw(); } });
+      box.innerHTML = ''; box.append(inp, canW() ? h('div', { style: { marginBottom: '10px' } }, btn('➕ إضافة مرفق (صورة / PDF)', () => inp.click(), 'pri')) : null,
+        table([{ t: 'الملف', f: r => h('a', { href: '#', onclick: (e) => { e.preventDefault(); view(r); } }, (/pdf/.test(r.mime) ? '📄 ' : '🖼 ') + r.name) }, { t: 'الحجم', f: r => Math.max(1, Math.round(r.size_bytes / 1024)) + ' KB' }, canW() ? { t: '', f: r => btn('حذف', async () => { if (await confirmBox('حذف هذا المرفق؟')) { await DEL('/attach/' + r.id); toast('تم الحذف'); draw(); } }, 'sm danger') } : null].filter(Boolean), rows, { empty: 'لا توجد مرفقات' }));
+    };
+    await draw(); modal('📎 المرفقات', box, null, { wide: true });
+  }
+};
 
 /* ---------- Code 128 barcode (SVG, no libraries) + print templates ---------- */
 const C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
