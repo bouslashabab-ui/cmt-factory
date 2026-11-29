@@ -515,7 +515,7 @@ async function route(req, url, body) {
   if (head === 'settings') {
     if (m === 'GET') return C.getSettings();
     needAdmin(u);
-    for (const k of Object.keys(body)) if (/^[a-z_]{2,40}$/.test(k)) await C.db().query('INSERT INTO settings(k,v) VALUES(?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)', [k, String(body[k] ?? '').slice(0, 500)]);
+    for (const k of Object.keys(body)) if (/^[a-z_]{2,40}$/.test(k)) { const lim = k === 'inv_tpls' ? 40000 : (k === 'currencies' || k === 'units_list' ? 4000 : 500); await C.db().query('INSERT INTO settings(k,v) VALUES(?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)', [k, String(body[k] ?? '').slice(0, lim)]); }
     await C.audit(u, 'update', 'settings', 0, Object.keys(body).join(',')); return { ok: true };
   }
   if (head === 'users') {
