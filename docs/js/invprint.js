@@ -150,5 +150,14 @@ body{direction:rtl}`;
     } }, { t: 'إغلاق', fn: (c) => c() }]);
   }
 
-  window.INVP = { batch, dialog, customTpls, saveCustom, curManager, unitManager };
+  /* ---- WhatsApp via free wa.me link (no API, the user presses send in WhatsApp) ---- */
+  function waOpen(phone, text) {
+    let n = String(phone || '').replace(/[^0-9+]/g, '').replace(/^\+/, '');
+    if (n.startsWith('00')) n = n.slice(2); else if (n.startsWith('0')) n = '20' + n.slice(1);
+    if (n && n.length < 8) n = '';
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    if (!n) toast('لا يوجد رقم هاتف محفوظ للعميل، اختر جهة الاتصال من واتساب', 'ok');
+  }
+
+  window.INVP = { wa: waOpen, batch, dialog, customTpls, saveCustom, curManager, unitManager };
 })();
