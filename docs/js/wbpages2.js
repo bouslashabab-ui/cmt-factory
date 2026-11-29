@@ -148,6 +148,13 @@ P.sizecolor = async () => {
   root.append(pageHead('🎨 مصفوفة المقاس × اللون', btn('⬇ تصدير', () => exportChooser()), btn('🖨 طباعة', printPage)), h('div', { style: { margin: '8px 0' } }, sel), body);
   await draw(); return root;
 };
+P.inv_short = async () => {
+  const d = await GET('/inv/stock') || {}; const rows = (Array.isArray(d.rows) ? d.rows : []).filter(r => r.low).map(r => Object.assign({}, r, { short: Math.max(0, (+r.min_qty || 0) - (+r.qty || 0)) }));
+  const est = rows.reduce((a, r) => a + r.short * (+r.avg || 0), 0);
+  return h('div', null, pageHead('🛒 النواقص وإعادة الطلب', btn('⬇ تصدير', () => exportChooser()), btn('🖨 طباعة', printPage)),
+    h('div', { class: 'kpis' }, kpi('أصناف تحت الحد الأدنى', rows.length), kpi('تكلفة تقديرية لتغطية النقص', fmt(est))),
+    table([{ t: 'الكود', k: 'code' }, { t: 'الصنف', k: 'name' }, { t: 'الوحدة', k: 'unit' }, { t: 'الرصيد', f: r => h('b', { class: 'neg' }, fmt(r.qty, 3).replace(/\.?0+$/, '')), csv: r => r.qty }, { t: 'حد إعادة الطلب', f: r => fmt(r.min_qty, 0), csv: r => r.min_qty }, { t: 'المطلوب شراؤه', f: r => h('b', null, fmt(r.short, 3).replace(/\.?0+$/, '')), csv: r => r.short }, { t: 'تكلفة تقديرية', f: r => fmt(r.short * (+r.avg || 0)), cls: 'num', csv: r => r.short * (+r.avg || 0) }], rows, { empty: 'لا توجد أصناف تحت الحد الأدنى' }));
+};
 P.aging = async () => {
   let rows = await GET('/aging'); if (!Array.isArray(rows)) rows = []; const s = (k) => rows.reduce((a, r) => a + r[k], 0);
   return h('div', null, pageHead('⏳ أعمار الديون', btn('⬇ تصدير', () => exportChooser()), btn('🖨 طباعة', printPage)),
@@ -155,7 +162,7 @@ P.aging = async () => {
     h('div', { class: 'panel' }, h('div', { class: 'pb' }, 'تُحسب بتوزيع المقبوضات على أقدم الفواتير أولاً، ثم يُوزَّع المتبقي حسب عمر كل فاتورة من تاريخها.')),
     table([{ t: 'العميل', k: 'name' }, { t: '0-30 يوم', f: r => fmt(r.b0), cls: 'num' }, { t: '31-60 يوم', f: r => fmt(r.b30), cls: 'num' }, { t: '61-90 يوم', f: r => fmt(r.b60), cls: 'num' }, { t: 'أكثر من 90', f: r => fmt(r.b90), cls: 'num' }, { t: 'الإجمالي', f: r => h('b', null, fmt(r.total)), cls: 'num' }, { t: 'أقدم دين (يوم)', f: r => r.oldest_days === null ? '' : r.oldest_days, cls: 'num' }, { t: 'رصيد دائن', f: r => r.credit ? fmt(r.credit) : '', cls: 'num' }], rows, { empty: 'لا توجد مديونيات' }));
 };
-MZ.pages.assistant = P.assistant; MZ.pages.expenses = P.expenses; MZ.pages.profit = P.profit; MZ.pages.productivity = P.productivity; MZ.pages.bom = P.bom; MZ.pages.quality = P.quality; MZ.pages.sizecolor = P.sizecolor; MZ.pages.aging = P.aging;
+MZ.pages.assistant = P.assistant; MZ.pages.expenses = P.expenses; MZ.pages.profit = P.profit; MZ.pages.productivity = P.productivity; MZ.pages.bom = P.bom; MZ.pages.quality = P.quality; MZ.pages.sizecolor = P.sizecolor; MZ.pages.inv_short = P.inv_short; MZ.pages.aging = P.aging;
 
 /* ---------- Code 128 barcode (SVG, no libraries) + print templates ---------- */
 const C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
