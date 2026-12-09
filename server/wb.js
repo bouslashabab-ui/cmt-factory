@@ -241,11 +241,13 @@ async function payrollApi(req, u, body, q) {
     const kv = {
       inc_amount: r2(num0(body.inc_amount, 'الحافز')),
       inc_absent_days: Math.round(num0(body.inc_absent_days, 'أيام الغياب')),
-      inc_mode: String(body.inc_mode) === 'pct' ? 'pct' : 'full',
+      inc_mode: ['full', 'pct'].includes(String(body.inc_mode)) ? String(body.inc_mode) : 'off',
       inc_pct: Math.min(100, Math.max(0, num0(body.inc_pct, 'نسبة الخصم')))
     };
     for (const k of Object.keys(kv)) await C.db().query('INSERT INTO settings(k,v) VALUES(?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)', [k, String(kv[k])]);
-    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,bonus) SELECT id,?,? FROM employees WHERE active=1 ON DUPLICATE KEY UPDATE bonus=VALUES(bonus)', [ym, kv.inc_amount]);
+    const amtRaw = body.inc_amount;
+    const applyAmt = !(amtRaw === '' || amtRaw === null || amtRaw === undefined);
+    if (applyAmt) await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,bonus) SELECT id,?,? FROM employees WHERE active=1 ON DUPLICATE KEY UPDATE bonus=VALUES(bonus)', [ym, kv.inc_amount]);
     await C.audit(u, 'update', 'payroll_incentive', 0, ym + ' ' + JSON.stringify(kv));
     return { ok: true, ...kv };
   }
@@ -266,7 +268,7 @@ async function payrollApi(req, u, body, q) {
   }
   const st = await C.getSettings();
   const dim = nn(st.pay_days_in_month) || 30, hpd = nn(st.pay_hours_per_day) || 9, otx = nn(st.pay_ot_mult) || 2, frx = nn(st.pay_friday_mult) || 1.5;
-  const incDays = Math.round(nn(st.inc_absent_days)) || 2, incMode = String(st.inc_mode || 'full') === 'pct' ? 'pct' : 'full', incPct = Math.min(100, Math.max(0, nn(st.inc_pct) || 0));
+  const incDays = Math.round(nn(st.inc_absent_days)) || 2, incMode = ['full', 'pct'].includes(String(st.inc_mode)) ? String(st.inc_mode) : 'off', incPct = Math.min(100, Math.max(0, nn(st.inc_pct) || 0));
   const emps = await Q('SELECT id,code,name,job,salary FROM employees WHERE active=1 ORDER BY id');
   const att = await Q("SELECT emp_id, SUM(status='حضور') p, SUM(status='غياب') a FROM attendance WHERE date>=? AND date<=? GROUP BY emp_id", [ym + '-01', lastDay(ym)]);
   const inp = await Q('SELECT * FROM payroll_inputs WHERE ym=?', [ym]);
@@ -278,7 +280,7 @@ async function payrollApi(req, u, body, q) {
     const earned = r2(present * daily), gross = r2(earned + ot + fri);
     const dbl = String(st.pay_absence_double == null ? '1' : st.pay_absence_double) !== '0';
     const incBase = r2(nn(i.bonus)), incOwn = i.inc_pct == null ? null : Math.min(100, Math.max(0, nn(i.inc_pct))), incPctUse = incOwn == null ? incPct : incOwn;
-    const incHit = absent >= incDays && incBase > 0;
+    const incHit = incMode !== 'off' && absent >= incDays && incBase > 0;
     const incCut = incHit ? (incMode === 'pct' ? r2(incBase * incPctUse / 100) : incBase) : 0;
     const bonus = r2(incBase - incCut);
     const incReason = incHit ? (incMode === 'pct' ? ('خصم ' + incPctUse + '% من الحافز — غياب ' + absent + ' يوم') : ('قطع الحافز بالكامل — غياب ' + absent + ' يوم')) : '';
