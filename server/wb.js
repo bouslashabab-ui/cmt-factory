@@ -38,7 +38,7 @@ async function storeList(q) {
   const p = []; let w = '';
   if (q.client_id) { w = ' WHERE s.client_id=?'; p.push(+q.client_id); }
   const rows = await Q('SELECT s.*, c.name client_name FROM store_items s JOIN clients c ON c.id=s.client_id' + w + ' ORDER BY s.date DESC, s.id DESC', p);
-  const tr = await Q('SELECT store_id, cut_code, qty, weight, date, model_name FROM store_transfers ORDER BY date, id');
+  const tr = await Q('SELECT id, store_id, cut_code, qty, weight, date, model_name FROM store_transfers ORDER BY date, id');
   const by = {}; tr.forEach(t => (by[t.store_id] = by[t.store_id] || []).push(t));
   rows.forEach(r => {
     const ts = by[r.id] || [];
