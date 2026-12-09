@@ -25,6 +25,7 @@ const SCHEMA = [
 'ALTER TABLE payments ADD COLUMN doc_no VARCHAR(40)',
 'ALTER TABLE cut_orders ADD COLUMN stage VARCHAR(30)',
 'ALTER TABLE cut_orders ADD COLUMN stage_at DATETIME',
+'ALTER TABLE cut_orders ADD COLUMN weight_after DECIMAL(12,3)',
 `CREATE TABLE IF NOT EXISTS expenses(id INT AUTO_INCREMENT PRIMARY KEY, date DATE NOT NULL, cut_code VARCHAR(60), category VARCHAR(60), amount DECIMAL(14,2) NOT NULL DEFAULT 0, notes VARCHAR(255), created_by INT, INDEX(cut_code))`
 ];
 async function migrate(pool) {
@@ -113,12 +114,16 @@ async function ordList(q) {
     const all = !color || /-/.test(color);
     return r3(tr.filter(t => t.cut_code === code && (all || String(t.color || '').trim() === String(color).trim())).reduce((a, t) => a + nn(t.weight), 0));
   };
+  const codeCount = {}; rows.forEach(r => { codeCount[r.code] = (codeCount[r.code] || 0) + 1; });
   rows.forEach(r => {
     const sz = SIZES.reduce((a, k) => a + nn(r[k]), 0), hasSz = SIZES.some(k => r[k] !== null && r[k] !== undefined);
     r.total = hasSz ? sz : nn(r.total_pcs);
     r.cost_total = r.unit_cost === null || r.unit_cost === undefined ? 0 : r2(r.total * nn(r.unit_cost));
-    r.weight_in = lookup(r.code, r.color) || null;
-    r.waste = r.weight_in !== null && r.weight_used !== null ? r3(r.weight_in - nn(r.weight_used)) : null;
+    const w = lookup(r.code, r.color);
+    r.weight_in = w || (codeCount[r.code] === 1 ? r3(tr.filter(t => t.cut_code === r.code).reduce((a, t) => a + nn(t.weight), 0)) : 0) || null;
+    const after = (r.weight_after === null || r.weight_after === undefined) ? ((r.weight_used === null || r.weight_used === undefined) ? null : nn(r.weight_used)) : nn(r.weight_after);
+    r.waste = r.weight_in !== null && after !== null ? r3(r.weight_in - after) : null;
+    r.waste_pct = r.waste !== null && nn(r.weight_in) > 0 ? r2(r.waste / nn(r.weight_in) * 100) : null;
     r.left = r.total - nn(r.delivered);
     r.deliv_status = ordStatus(r.total, nn(r.delivered));
     if (!r.fabric && mm[r.code]) r.fabric = mm[r.code].fabric;
@@ -131,6 +136,7 @@ function ordBody(b) {
   const code = str(b.code, 60, 'كود القصة / أمر القص', true);
   const o = { code, client_id: +b.client_id, fabric: str(b.fabric, 120), model_name: str(b.model_name, 160), color: str(b.color, 120),
     weight_used: b.weight_used === '' || b.weight_used == null ? null : num0(b.weight_used, 'الوزن الفعلي'),
+    weight_after: b.weight_after === '' || b.weight_after == null ? null : num0(b.weight_after, 'الوزن بعد القص'),
     marker_len: b.marker_len === '' || b.marker_len == null ? null : num0(b.marker_len, 'طول الراق'),
     marker_width: b.marker_width === '' || b.marker_width == null ? null : num0(b.marker_width, 'عرض الراق'),
     marker_weight: b.marker_weight === '' || b.marker_weight == null ? null : num0(b.marker_weight, 'وزن الراق'),
