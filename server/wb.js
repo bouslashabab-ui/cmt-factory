@@ -23,6 +23,7 @@ const SCHEMA = [
 `CREATE TABLE IF NOT EXISTS payroll_inputs(emp_id INT NOT NULL, ym CHAR(7) NOT NULL, ot_hours DECIMAL(8,2) NOT NULL DEFAULT 0, fridays INT NOT NULL DEFAULT 0, advances DECIMAL(12,2) NOT NULL DEFAULT 0, deduction DECIMAL(12,2) NOT NULL DEFAULT 0, PRIMARY KEY(emp_id,ym))`,
 `ALTER TABLE payroll_inputs ADD COLUMN bonus DECIMAL(12,2) NOT NULL DEFAULT 0`,
 `ALTER TABLE payroll_inputs ADD COLUMN inc_pct DECIMAL(5,2) NULL`,
+`ALTER TABLE payroll_inputs ADD COLUMN extra DECIMAL(12,2) NOT NULL DEFAULT 0`,
 'ALTER TABLE payments ADD COLUMN doc_no VARCHAR(40)',
 'ALTER TABLE cut_orders ADD COLUMN stage VARCHAR(30)',
 'ALTER TABLE cut_orders ADD COLUMN stage_at DATETIME',
@@ -248,12 +249,19 @@ async function payrollApi(req, u, body, q) {
     await C.audit(u, 'update', 'payroll_incentive', 0, ym + ' ' + JSON.stringify(kv));
     return { ok: true, ...kv };
   }
+  if (m === 'POST' && body.bonus_all !== undefined && body.bonus_all !== null && body.bonus_all !== '') {
+    needWrite(u);
+    const amt = r2(num0(body.bonus_all, 'البونص'));
+    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,extra) SELECT id,?,? FROM employees WHERE active=1 ON DUPLICATE KEY UPDATE extra=VALUES(extra)', [ym, amt]);
+    await C.audit(u, 'update', 'payroll_bonus_all', 0, ym + ' extra=' + amt);
+    return { ok: true, extra: amt };
+  }
   if (m === 'POST') {
     needWrite(u); if (!body.emp_id) throw bad('اختر الموظف');
     const pctRaw = body.inc_pct;
     const pctOwn = (pctRaw === '' || pctRaw === null || pctRaw === undefined) ? null : Math.min(100, Math.max(0, Number(pctRaw)));
-    const v = [+body.emp_id, ym, num0(body.ot_hours, 'الساعات الإضافية'), Math.round(num0(body.fridays, 'عدد الجمع')), r2(num0(body.advances, 'السلف')), r2(num0(body.deduction, 'الخصم')), r2(num0(body.bonus, 'الحافز')), pctOwn];
-    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,ot_hours,fridays,advances,deduction,bonus,inc_pct) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ot_hours=VALUES(ot_hours),fridays=VALUES(fridays),advances=VALUES(advances),deduction=VALUES(deduction),bonus=VALUES(bonus),inc_pct=VALUES(inc_pct)', v);
+    const v = [+body.emp_id, ym, num0(body.ot_hours, 'الساعات الإضافية'), Math.round(num0(body.fridays, 'عدد الجمع')), r2(num0(body.advances, 'السلف')), r2(num0(body.deduction, 'الخصم')), r2(num0(body.bonus, 'الحافز')), pctOwn, r2(num0(body.extra, 'البونص'))];
+    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,ot_hours,fridays,advances,deduction,bonus,inc_pct,extra) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ot_hours=VALUES(ot_hours),fridays=VALUES(fridays),advances=VALUES(advances),deduction=VALUES(deduction),bonus=VALUES(bonus),inc_pct=VALUES(inc_pct),extra=VALUES(extra)', v);
     return { ok: true };
   }
   const st = await C.getSettings();
@@ -274,8 +282,8 @@ async function payrollApi(req, u, body, q) {
     const incCut = incHit ? (incMode === 'pct' ? r2(incBase * incPctUse / 100) : incBase) : 0;
     const bonus = r2(incBase - incCut);
     const incReason = incHit ? (incMode === 'pct' ? ('خصم ' + incPctUse + '% من الحافز — غياب ' + absent + ' يوم') : ('قطع الحافز بالكامل — غياب ' + absent + ' يوم')) : '';
-    const ded = r2(nn(i.advances) + nn(i.deduction) + (dbl ? daily * absent : 0)), net = r2(gross + bonus - ded);
-    return { emp_id: e.id, code: e.code, name: e.name, job: e.job, salary: nn(e.salary), present, absent, daily: r2(daily), hour: r2(hour), ot_hours: nn(i.ot_hours), fridays: +i.fridays || 0, ot_value: ot, friday_value: fri, earned, gross, bonus, incentive_base: incBase, incentive_cut: incCut, incentive_hit: incHit, incentive_reason: incReason, inc_pct_used: incPctUse, inc_pct_own: incOwn, advances: nn(i.advances), deduction: nn(i.deduction), absence_value: r2(daily * absent), total_deductions: ded, net, absence_double: dbl };
+    const extra = r2(nn(i.extra)), ded = r2(nn(i.advances) + nn(i.deduction) + (dbl ? daily * absent : 0)), net = r2(gross + bonus + extra - ded);
+    return { emp_id: e.id, code: e.code, name: e.name, job: e.job, salary: nn(e.salary), present, absent, daily: r2(daily), hour: r2(hour), ot_hours: nn(i.ot_hours), fridays: +i.fridays || 0, ot_value: ot, friday_value: fri, earned, gross, bonus, extra, bonus_total: r2(bonus + extra), incentive_base: incBase, incentive_cut: incCut, incentive_hit: incHit, incentive_reason: incReason, inc_pct_used: incPctUse, inc_pct_own: incOwn, advances: nn(i.advances), deduction: nn(i.deduction), absence_value: r2(daily * absent), total_deductions: ded, net, absence_double: dbl };
   }) };
 }
 
