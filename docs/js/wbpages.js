@@ -33,8 +33,10 @@ P.store = async () => {
       { k: 'qty', t: 'الكمية المستلمة', type: 'number' }, { k: 'unit', t: 'وحدة القياس', def: 'توب' }, { k: 'weight', t: 'وزن التوب المستلم (كجم)', type: 'number' }, { k: 'color', t: 'اللون' }, { k: 'notes', t: 'ملاحظات', full: 1 }], r || { date: today(), unit: 'توب' });
     modal(r ? 'تعديل صنف' : 'استلام قماش من العميل', f.el, [{ t: 'حفظ', kind: 'pri', fn: async (c) => { const b = f.get(); if (r) await PUT('/store/' + r.id, b); else await POST('/store', b); c(); toast('تم الحفظ'); render(); } }]);
   };
-  const transfer = (r) => {
-    const f = formGrid([{ k: 'cut_code', t: 'رقم أمر القص / كود القصة', req: 1 }, { k: 'date', t: 'تاريخ التحويل للقص', type: 'date', def: today() }, { k: 'qty', t: 'الكمية المحولة (المتبقي ' + n0(r.left_qty) + ')', type: 'number', def: r.left_qty }, { k: 'weight', t: 'الوزن المحول (كجم) - اتركه فارغاً للحساب بالتناسب', type: 'number' }, { k: 'model_name', t: 'اسم الموديل / القصة', full: 1 }], { date: today(), qty: r.left_qty });
+  const transfer = async (r) => {
+    const ords = await GET('/orders' + (r.client_id ? '?client_id=' + r.client_id : ''));
+    const codes = [...new Set((ords || []).map(o => o.code).filter(Boolean))];
+    const f = formGrid([codes.length ? { k: 'cut_code', t: 'رقم أمر القص (اختر كود أمر القص)', type: 'select', options: codes.map(c => ({ v: c, t: c })) } : { k: 'cut_code', t: 'رقم أمر القص / كود القصة', req: 1 }, { k: 'date', t: 'تاريخ التحويل للقص', type: 'date', def: today() }, { k: 'qty', t: 'الكمية المحولة (المتبقي ' + n0(r.left_qty) + ')', type: 'number', def: r.left_qty }, { k: 'weight', t: 'الوزن المحول (كجم) - اتركه فارغاً للحساب بالتناسب', type: 'number' }, { k: 'model_name', t: 'اسم الموديل / القصة', full: 1 }], { date: today(), qty: r.left_qty });
     const hist = r.transfers.length ? table([{ t: 'التاريخ', f: x => dt(x.date) }, { t: 'أمر القص', k: 'cut_code' }, { t: 'الكمية', f: x => n0(x.qty) }, { t: 'الوزن', f: x => n3(x.weight) }, canW() ? { t: '', f: x => btn('إلغاء', async () => { if (await confirmBox('إلغاء هذا التحويل وإرجاع القماش للمخزن؟')) { await DEL('/store-transfer/' + x.id); toast('تم'); document.querySelector('.modal-back') && document.querySelector('.modal-back').remove(); render(); } }, 'sm') } : null].filter(Boolean), r.transfers) : null;
     modal('تحويل للقص: ' + (r.fabric || '') + ' ' + (r.color || '') + ' - ' + r.client_name, h('div', null, f.el, hist ? h('div', null, h('h4', null, 'التحويلات السابقة'), hist) : null), [{ t: 'تحويل', kind: 'pri', fn: async (c) => { const b = f.get(); const x = await POST('/store/' + r.id + '/transfer', b); c(); toast('تم التحويل، الوزن ' + n3(x.weight) + ' كجم'); render(); } }], { wide: true });
   };
@@ -52,23 +54,43 @@ P.orders = async () => {
     root.innerHTML = '';
     const cols = [
       { t: 'كود القصة / أمر القص', k: 'code' }, { t: 'اسم العميل', k: 'client_name' }, { t: 'اسم الخامة', k: 'fabric' }, { t: 'اسم الموديل / القصة', k: 'model_name' },
-      { t: 'وزن القماش المحول للقص', f: r => n3(r.weight_in), csv: r => r.weight_in }, { t: 'اللون في القصة', k: 'color' }, { t: 'وزن القماش الفعلي المستخدم', f: r => n3(r.weight_used), csv: r => r.weight_used }, { t: 'هالك القماش', f: r => n3(r.waste), csv: r => r.waste },
+      { t: 'وزن القماش المحول للقص', f: r => n3(r.weight_in), csv: r => r.weight_in }, { t: 'اللون في القصة', k: 'color' }, { t: 'وزن القماش الفعلي المستخدم', f: r => n3(r.weight_used), csv: r => r.weight_used }, { t: 'الوزن بعد الفرز والقص (كجم)', f: r => n3(r.weight_after), csv: r => r.weight_after }, { t: 'هالك القماش (كجم)', f: r => (r.waste === null || r.waste === undefined) ? '' : h('span', null, n3(r.waste), (r.waste_pct === null || r.waste_pct === undefined) ? null : h('small', null, ' (' + fmt(r.waste_pct, 1) + '%)')), csv: r => r.waste },
       { t: 'طول الراق (متر)', f: r => n0(r.marker_len), csv: r => r.marker_len }, { t: 'عرض الراق (سم)', f: r => n0(r.marker_width), csv: r => r.marker_width }, { t: 'وزن الراق (كجم)', f: r => n3(r.marker_weight), csv: r => r.marker_weight },
       { t: 'عدد الراقات', k: 'layers' }, { t: 'عدد المقاسات في الراق', k: 'sizes_in_marker' }, { t: 'عدد القطع في الراق', k: 'pcs_in_marker' },
       ...sizeKeys.map(([k, t]) => ({ t, k })), { t: 'إجمالي القطع الناتجة', f: r => h('b', null, fmt(r.total, 0)), csv: r => r.total },
       { t: 'تكلفة تصنيع القطعة', f: r => n0(r.unit_cost), csv: r => r.unit_cost }, { t: 'إجمالي التكلفة', f: r => h('b', null, fmt(r.cost_total)), csv: r => r.cost_total }, { t: 'القص', k: 'cut_status' },
       { t: 'إجمالي القطع المسلمة', k: 'delivered' }, { t: 'المتبقي للتسليم', f: r => fmt(r.left, 0), csv: r => r.left }, { t: 'حالة التسليم', f: r => tag(r.deliv_status, r.deliv_status === 'تم التسليم'), csv: r => r.deliv_status },
       { t: '', f: r => btn('🖨 ورقة', () => printCutSheet(r), 'sm') },
-      canW() ? { t: '', f: r => h('span', null, btn('تعديل', () => edit(r), 'sm'), ' ', delBtn('/orders', render, 'حذف سطر أمر القص؟')(r)) } : null].filter(Boolean);
+      canW() ? { t: '', f: r => h('span', null, btn('📥 استلام قماش', () => receive(r), 'sm pri'), ' ', btn('تعديل', () => edit(r), 'sm'), ' ', delBtn('/orders', render, 'حذف سطر أمر القص؟')(r)) } : null].filter(Boolean);
     const bar = filterBar([{ k: 'code', t: 'بحث بكود القصة' }, { k: 'client_id', t: 'العميل', type: 'ref', ref: cOpts }], v => { fil = v; render(); }, fil);
     root.append(pageHead('أمر القص التفصيلي', canW() ? btn('➕ سطر قص جديد', () => edit(null), 'pri') : null, btn('🖨 طباعة', () => printEl('أمر القص', table(cols.slice(0, -1), rows))), btn('⬇ تصدير Excel (CSV)', () => download('أمر القص التفصيلي.csv', csvOf(cols.slice(0, -1), rows)))), bar,
-      h('div', { class: 'kpis' }, kpi('عدد الأسطر', rows.length), kpi('إجمالي القطع الناتجة', fmt(tot('total'), 0)), kpi('إجمالي التكلفة (جنيه)', fmt(tot('cost_total'))), kpi('القطع المسلمة', fmt(tot('delivered'), 0)), kpi('المتبقي للتسليم', fmt(tot('left'), 0))),
-      note('كل لون في سطر مستقل. إجمالي القطع = مجموع المقاسات (أو الرقم المكتوب إذا لم تُكتب مقاسات). إجمالي التكلفة = القطع × تكلفة القطعة. وزن القماش المحول يُسحب تلقائياً من مخزن القماش بنفس كود القصة.'),
+      h('div', { class: 'kpis' }, kpi('عدد الأسطر', rows.length), kpi('إجمالي القطع الناتجة', fmt(tot('total'), 0)), kpi('إجمالي التكلفة (جنيه)', fmt(tot('cost_total'))), kpi('القطع المسلمة', fmt(tot('delivered'), 0)), kpi('المتبقي للتسليم', fmt(tot('left'), 0)), kpi('إجمالي هالك القماش (كجم)', n3(tot('waste')))),
+      note('كل لون في سطر مستقل. إجمالي القطع = مجموع المقاسات (أو الرقم المكتوب إذا لم تُكتب مقاسات). إجمالي التكلفة = القطع × تكلفة القطعة. وزن القماش المحول يُسحب تلقائيًا من مخزن القماش بنفس كود القصة، وهالك القماش = الوزن المحول − الوزن بعد الفرز والقص.'),
       table(cols, rows, { empty: 'لا توجد أوامر قص' }));
+  };
+  const receive = async (r) => {
+    const items = await GET('/store' + (r.client_id ? '?client_id=' + r.client_id : ''));
+    const left = (items || []).filter(x => Number(x.left_weight) > 0);
+    const same = left.filter(x => !r.color || /-/.test(r.color) || !x.color || String(x.color).trim() === String(r.color).trim());
+    const avail = same.length ? same : left;
+    if (!avail.length) { toast('مفيش قماش متاح في مخزن العميل ده — سجّل استلام القماش الأول', 'err'); return; }
+    const opt = (x) => (x.item_code ? x.item_code + ' - ' : '') + (x.fabric || '') + (x.color ? ' / ' + x.color : '') + ' — متبقي ' + n3(x.left_weight) + ' كجم';
+    const f = formGrid([
+      { k: 'store_id', t: 'صنف القماش بالمخزن', type: 'select', options: avail.map(x => ({ v: String(x.id), t: opt(x) })) },
+      { k: 'qty', t: 'الكمية المحولة (فارغ = كل المتبقي)', type: 'number' },
+      { k: 'weight', t: 'الوزن المحول للقص (كجم) — فارغ = بالتناسب', type: 'number' },
+      { k: 'date', t: 'تاريخ التحويل للقص', type: 'date', def: today() }
+    ], { store_id: String(avail[0].id), date: today() });
+    modal('تحويل قماش على أمر القص ' + r.code, h('div', null, f.el, note('القماش يتحول على أمر القص ' + r.code + ' بكوده مباشرة، والوزن المحول هو وزن القماش الداخل للقص.')), [{ t: 'تحويل', kind: 'pri', fn: async (c) => {
+      const b = f.get(); const it = avail.find(x => String(x.id) === String(b.store_id));
+      if (!it) throw new Error('اختر صنف القماش');
+      const x = await POST('/store/' + it.id + '/transfer', { cut_code: r.code, date: b.date || today(), qty: b.qty != null ? b.qty : Number(it.left_qty), weight: b.weight != null ? b.weight : '', model_name: r.model_name || '' });
+      c(); toast('تم تحويل ' + n3(x.weight) + ' كجم على أمر القص ' + r.code); render();
+    } }], { wide: true });
   };
   const edit = (r) => {
     const flds = [{ k: 'code', t: 'كود القصة / أمر القص', req: 1 }, { k: 'client_id', t: 'اسم العميل', type: 'ref', ref: cOpts, req: 1 }, { k: 'fabric', t: 'اسم الخامة (تلقائي من المخزن إن تُرك فارغاً)' }, { k: 'model_name', t: 'اسم الموديل / القصة' }, { k: 'color', t: 'اللون في القصة' }, { k: 'date', t: 'تاريخ القص', type: 'date' },
-      { k: 'weight_used', t: 'وزن القماش الفعلي المستخدم (كجم)', type: 'number' }, { k: 'marker_len', t: 'طول الراق (متر)', type: 'number' }, { k: 'marker_width', t: 'عرض الراق (سم)', type: 'number' }, { k: 'marker_weight', t: 'وزن الراق (كجم)', type: 'number' },
+      { k: 'weight_used', t: 'وزن القماش الفعلي المستخدم (كجم)', type: 'number' }, { k: 'weight_after', t: 'وزن القماش بعد الفرز والقص (كجم)', type: 'number' }, { k: 'marker_len', t: 'طول الراق (متر)', type: 'number' }, { k: 'marker_width', t: 'عرض الراق (سم)', type: 'number' }, { k: 'marker_weight', t: 'وزن الراق (كجم)', type: 'number' },
       { k: 'layers', t: 'عدد الراقات', type: 'number' }, { k: 'sizes_in_marker', t: 'عدد المقاسات في الراق', type: 'number' }, { k: 'pcs_in_marker', t: 'عدد القطع في الراق', type: 'number' },
       ...sizeKeys.map(([k, t]) => ({ k, t: 'عدد ' + t, type: 'number' })), { k: 'total_pcs', t: 'إجمالي القطع (إن لم تُكتب مقاسات)', type: 'number' }, { k: 'unit_cost', t: 'تكلفة تصنيع القطعة (جنيه)', type: 'number' },
       { k: 'cut_status', t: 'القص', def: 'تم القص' }, { k: 'delivered', t: 'إجمالي القطع المسلمة', type: 'number', def: 0 }, { k: 'notes', t: 'ملاحظات', full: 1 }];
@@ -138,6 +160,7 @@ P.employees = crud({ title: 'الموظفون', path: '/employees', defaults: { 
   fields: [{ k: 'code', t: 'كود الموظف', req: 1 }, { k: 'name', t: 'اسم الموظف', req: 1 }, { k: 'job', t: 'الوظيفة' }, { k: 'salary', t: 'الراتب', type: 'number' }, { k: 'active', t: 'نشط', type: 'check' }] });
 const thisYm = () => new Date().toISOString().slice(0, 7);
 const ymBar = (ym, go) => { const i = h('input', { class: 'inp', type: 'month', value: ym }); i.addEventListener('change', () => i.value && go(i.value)); return h('label', { class: 'fld' }, h('span', null, 'الشهر'), i); };
+const attChanged = () => { try { window.dispatchEvent(new CustomEvent('cmt:attendance', {})); } catch (e) {} };
 P.attendance = async () => {
   const root = h('div'); let ym = MZ.ym || thisYm();
   const render = async () => {
@@ -153,12 +176,12 @@ P.attendance = async () => {
         const dd = String(d).padStart(2, '0'); const td = h('td', { class: 'att' });
         const paint = () => { const s = e.days[dd] || ''; td.textContent = s === 'حضور' ? '✔' : (s === 'غياب' ? '✘' : ''); td.style.color = s === 'غياب' ? '#b00020' : '#1b7a2b'; td.style.cursor = canW() ? 'pointer' : 'default'; td.title = s; };
         paint();
-        if (canW()) td.onclick = guard(async () => { const cur = e.days[dd] || ''; const nx = cur === '' ? 'حضور' : (cur === 'حضور' ? 'غياب' : ''); await POST('/attendance', { emp_id: e.id, date: ym + '-' + dd, status: nx }); if (cur) cnt[cur]--; if (nx) cnt[nx]++; if (nx) e.days[dd] = nx; else delete e.days[dd]; pc.textContent = cnt['حضور']; ac.textContent = cnt['غياب']; paint(); });
+        if (canW()) td.onclick = guard(async () => { const cur = e.days[dd] || ''; const nx = cur === '' ? 'حضور' : (cur === 'حضور' ? 'غياب' : ''); await POST('/attendance', { emp_id: e.id, date: ym + '-' + dd, status: nx }); if (cur) cnt[cur]--; if (nx) cnt[nx]++; if (nx) e.days[dd] = nx; else delete e.days[dd]; pc.textContent = cnt['حضور']; ac.textContent = cnt['غياب']; paint(); attChanged(); });
         tr.append(td);
       }
       tr.append(pc, ac); tb.append(tr);
     });
-    root.append(pageHead('حضور وانصراف العمال', canW() ? btn('✔ تعبئة الشهر حضور للجميع (ما لم يُسجَّل)', async () => { if (!await confirmBox('تسجيل "حضور" لكل الأيام غير المسجلة حتى اليوم؟')) return; const lim = ym === thisYm() ? new Date().getDate() : dim; for (const e of rows) for (let d = 1; d <= lim; d++) { const dd = String(d).padStart(2, '0'); if (!e.days[dd]) await POST('/attendance', { emp_id: e.id, date: ym + '-' + dd, status: 'حضور' }); } toast('تم'); render(); }) : null),
+    root.append(pageHead('حضور وانصراف العمال', canW() ? btn('✔ تعبئة الشهر حضور للجميع (ما لم يُسجَّل)', async () => { if (!await confirmBox('تسجيل "حضور" لكل الأيام غير المسجلة حتى اليوم؟')) return; const lim = ym === thisYm() ? new Date().getDate() : dim; for (const e of rows) for (let d = 1; d <= lim; d++) { const dd = String(d).padStart(2, '0'); if (!e.days[dd]) await POST('/attendance', { emp_id: e.id, date: ym + '-' + dd, status: 'حضور' }); } toast('تم'); attChanged(); render(); }) : null),
       h('div', { class: 'filters' }, ymBar(ym, v => { ym = v; render(); })), note('اضغط على الخانة لتبديل: فارغ ← حضور ✔ ← غياب ✘ ← فارغ.'),
       h('div', { class: 'tbl-wrap' }, h('table', { class: 'grid att-grid' }, h('thead', null, head), tb)));
   };
@@ -173,12 +196,14 @@ P.payroll = async () => {
       modal('مدخلات مرتب: ' + r.name, f.el, [{ t: 'حفظ', kind: 'pri', fn: async (c) => { await POST('/payroll', { ...f.get(), ym, emp_id: r.emp_id }); c(); toast('تم الحفظ'); render(); } }]); };
     const full = [...cols, { t: '', f: r => btn('🖨 قسيمة', () => printPayslips([r], ym), 'sm') }, canW() ? { t: '', f: r => btn('مدخلات', () => edit(r), 'sm') } : null].filter(Boolean);
     const doc = h('div', { class: 'print-doc' }, coHead('كشف مرتبات شهر ' + ym), table(cols, rows, { foot: [null, 'الإجمالي', null, fmt(s('salary')), null, null, null, null, fmt(s('friday_value')), fmt(s('ot_value')), fmt(s('gross')), fmt(s('bonus')), fmt(s('advances')), null, fmt(s('deduction')), fmt(s('total_deductions')), fmt(s('net'))] }));
-    root.append(pageHead('المرتبات', btn('🖨 طباعة', () => printEl('كشف المرتبات', doc)), btn('🧾 كل القسائم', () => printPayslips(rows, ym)), btn('⬇ تصدير Excel (CSV)', () => download('مرتبات ' + ym + '.csv', csvOf(cols, rows)))),
+    root.append(pageHead('المرتبات', btn('🔄 تحديث', () => render()), btn('🖨 طباعة', () => printEl('كشف المرتبات', doc)), btn('🧾 كل القسائم', () => printPayslips(rows, ym)), btn('⬇ تصدير Excel (CSV)', () => download('مرتبات ' + ym + '.csv', csvOf(cols, rows)))),
       h('div', { class: 'filters' }, ymBar(ym, v => { ym = v; render(); })),
+      note('أيام الحضور وأيام الغياب محسوبة تلقائيًا من شاشة «حضور وانصراف العمال» لشهر ' + ym + ' — أي تعديل في الحضور يظهر هنا فورًا.'),
       h('div', { class: 'kpis' }, kpi('إجمالي المستحق', fmt(s('gross'))), kpi('إجمالي الاستقطاعات', fmt(s('total_deductions'))), kpi('صافي المرتبات', fmt(s('net')))),
       d.params ? note('الأجر اليومي = الراتب ÷ ' + d.params.days_in_month + ' | ', 'قيمة الساعة = اليومي ÷ ' + d.params.hours_per_day + ' | ', 'الإضافي = ساعات × قيمة الساعة × ' + d.params.ot_mult + ' | ', 'الجمعة = اليومي × عدد الجمع × ' + d.params.friday_mult + ' | ', 'الحافز يُضاف للصافي | ', 'الصافي = أيام الحضور × اليومي + الجمع + الإضافي - (السلف + الخصم). الغياب لا يُخصم مرة ثانية لأن الراتب محسوب على أيام الحضور فقط.') : null,
       table(full, rows, { empty: 'أضف الموظفين أولاً', foot: [null, 'الإجمالي', null, fmt(s('salary')), null, null, null, null, fmt(s('friday_value')), fmt(s('ot_value')), fmt(s('gross')), fmt(s('bonus')), fmt(s('advances')), null, fmt(s('deduction')), fmt(s('total_deductions')), fmt(s('net')), null] }));
   };
+  window.addEventListener('cmt:attendance', () => { if (root.isConnected) render(); });
   await render(); return root;
 };
 
