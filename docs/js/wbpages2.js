@@ -298,7 +298,7 @@ window.printPayslips = function (rows, ym) {
   rows.forEach((r) => {
     const d = sheetHd('قسيمة مرتب شهر ' + ym, r.name);
     d.style.cssText = 'page-break-inside:avoid;margin-bottom:24px;border:1px solid #888;padding:10px';
-    d.append(kv([['الموظف', r.name + (r.code ? ' (' + r.code + ')' : '')], ['الوظيفة', r.job], ['الراتب الأساسي', fmt(r.salary)], ['أيام الحضور', r.present], ['الأجر اليومي', fmt(r.daily)], ['قيمة الجمع', fmt(r.friday_value)], ['قيمة الإضافي', fmt(r.ot_value)], ['إجمالي المستحق', fmt(r.gross)], ['السلف', fmt(r.advances)], ['الخصم', fmt(r.deduction)], ['أيام الغياب', r.absent], ['إجمالي الاستقطاعات', fmt(r.total_deductions)], ['صافي المرتب', fmt(r.net)]]));
+    d.append(kv([['الموظف', r.name + (r.code ? ' (' + r.code + ')' : '')], ['الوظيفة', r.job], ['الراتب الأساسي', fmt(r.salary)], ['أيام الحضور', r.present], ['الأجر اليومي', fmt(r.daily)], ['قيمة الجمع', fmt(r.friday_value)], ['قيمة الإضافي', fmt(r.ot_value)], ['إجمالي المستحق', fmt(r.gross)], ['الحافز', fmt(r.bonus)], ['السلف', fmt(r.advances)], ['الخصم', fmt(r.deduction)], ['أيام الغياب', r.absent], ['إجمالي الاستقطاعات', fmt(r.total_deductions)], ['صافي المرتب', fmt(r.net)]]));
     d.append(h('div', { style: 'margin-top:14px' }, 'توقيع المستلم: ..............'));
     wrap.append(d);
   });
