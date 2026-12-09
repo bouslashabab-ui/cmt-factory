@@ -234,12 +234,18 @@ async function payrollApi(req, u, body, q) {
   const m = req.method;
   if (!ymOk(q.ym || body.ym)) throw bad('الشهر غير صحيح');
   const ym = q.ym || body.ym;
-  if (m === 'POST' && body.all_bonus !== undefined && body.all_bonus !== null && body.all_bonus !== '') {
+  if (m === 'POST' && body.inc) {
     needWrite(u);
-    const amt = r2(num0(body.all_bonus, 'الحافز'));
-    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,bonus) SELECT id,?,? FROM employees WHERE active=1 ON DUPLICATE KEY UPDATE bonus=VALUES(bonus)', [ym, amt]);
-    await C.audit(u, 'update', 'payroll_bonus_all', 0, ym + ' bonus=' + amt);
-    return { ok: true, bonus: amt };
+    const kv = {
+      inc_amount: r2(num0(body.inc_amount, 'الحافز')),
+      inc_absent_days: Math.round(num0(body.inc_absent_days, 'أيام الغياب')),
+      inc_mode: String(body.inc_mode) === 'pct' ? 'pct' : 'full',
+      inc_pct: Math.min(100, Math.max(0, num0(body.inc_pct, 'نسبة الخصم')))
+    };
+    for (const k of Object.keys(kv)) await C.db().query('INSERT INTO settings(k,v) VALUES(?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)', [k, String(kv[k])]);
+    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,bonus) SELECT id,?,? FROM employees WHERE active=1 ON DUPLICATE KEY UPDATE bonus=VALUES(bonus)', [ym, kv.inc_amount]);
+    await C.audit(u, 'update', 'payroll_incentive', 0, ym + ' ' + JSON.stringify(kv));
+    return { ok: true, ...kv };
   }
   if (m === 'POST') {
     needWrite(u); if (!body.emp_id) throw bad('اختر الموظف');
@@ -249,6 +255,7 @@ async function payrollApi(req, u, body, q) {
   }
   const st = await C.getSettings();
   const dim = nn(st.pay_days_in_month) || 30, hpd = nn(st.pay_hours_per_day) || 9, otx = nn(st.pay_ot_mult) || 2, frx = nn(st.pay_friday_mult) || 1.5;
+  const incDays = Math.round(nn(st.inc_absent_days)) || 2, incMode = String(st.inc_mode || 'full') === 'pct' ? 'pct' : 'full', incPct = Math.min(100, Math.max(0, nn(st.inc_pct) || 0));
   const emps = await Q('SELECT id,code,name,job,salary FROM employees WHERE active=1 ORDER BY id');
   const att = await Q("SELECT emp_id, SUM(status='حضور') p, SUM(status='غياب') a FROM attendance WHERE date>=? AND date<=? GROUP BY emp_id", [ym + '-01', lastDay(ym)]);
   const inp = await Q('SELECT * FROM payroll_inputs WHERE ym=?', [ym]);
@@ -259,9 +266,12 @@ async function payrollApi(req, u, body, q) {
     const fri = r2(daily * (i.fridays || 0) * frx), ot = r2(nn(i.ot_hours) * hour * otx);
     const earned = r2(present * daily), gross = r2(earned + ot + fri);
     const dbl = String(st.pay_absence_double == null ? '1' : st.pay_absence_double) !== '0';
-    const bonusSet = r2(nn(i.bonus)), bonusForfeit = absent >= 2, bonus = bonusForfeit ? 0 : bonusSet;
+    const incBase = r2(nn(i.bonus)), incHit = absent >= incDays && incBase > 0;
+    const incCut = incHit ? (incMode === 'pct' ? r2(incBase * incPct / 100) : incBase) : 0;
+    const bonus = r2(incBase - incCut);
+    const incReason = incHit ? (incMode === 'pct' ? ('خصم ' + incPct + '% من الحافز — غياب ' + absent + ' يوم') : ('قطع الحافز بالكامل — غياب ' + absent + ' يوم')) : '';
     const ded = r2(nn(i.advances) + nn(i.deduction) + (dbl ? daily * absent : 0)), net = r2(gross + bonus - ded);
-    return { emp_id: e.id, code: e.code, name: e.name, job: e.job, salary: nn(e.salary), present, absent, daily: r2(daily), hour: r2(hour), ot_hours: nn(i.ot_hours), fridays: +i.fridays || 0, ot_value: ot, friday_value: fri, earned, gross, bonus, bonus_set: bonusSet, bonus_forfeit: bonusForfeit, bonus_reason: bonusForfeit ? ('الحافز موقوف: غياب ' + absent + ' أيام') : '', advances: nn(i.advances), deduction: nn(i.deduction), absence_value: r2(daily * absent), total_deductions: ded, net, absence_double: dbl };
+    return { emp_id: e.id, code: e.code, name: e.name, job: e.job, salary: nn(e.salary), present, absent, daily: r2(daily), hour: r2(hour), ot_hours: nn(i.ot_hours), fridays: +i.fridays || 0, ot_value: ot, friday_value: fri, earned, gross, bonus, incentive_base: incBase, incentive_cut: incCut, incentive_hit: incHit, incentive_reason: incReason, advances: nn(i.advances), deduction: nn(i.deduction), absence_value: r2(daily * absent), total_deductions: ded, net, absence_double: dbl };
   }) };
 }
 
