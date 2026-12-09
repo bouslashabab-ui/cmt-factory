@@ -764,6 +764,7 @@
     'قيمة الجمع': 'Friday pay',
     'قيمة الإضافي': 'Overtime pay',
     'السلف': 'Advances',
+    'الحافز': 'Bonus',
     'أيام الغياب': 'Days absent',
     'الخصم (إنتاج - استئذان)': 'Deductions (production - permission)',
     'إجمالي الاستقطاعات': 'Total deductions',
