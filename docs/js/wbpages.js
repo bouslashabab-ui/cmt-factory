@@ -203,10 +203,10 @@ P.payroll = async () => {
       const f = formGrid([
         { k: 'inc_amount', t: 'مبلغ الحافز لكل العمال (جنيه)', type: 'number' },
         { k: 'inc_absent_days', t: 'أيام الغياب اللي عندها بيتخصم الحافز', type: 'number' },
-        { k: 'inc_mode', t: 'طريقة الخصم', type: 'select', options: [{ v: 'full', t: 'قطع الحافز بالكامل' }, { v: 'pct', t: 'خصم نسبة من الحافز' }] },
+        { k: 'inc_mode', t: 'طريقة الخصم', type: 'select', options: [{ v: 'off', t: 'بدون خصم (متوقف)' }, { v: 'full', t: 'قطع الحافز بالكامل' }, { v: 'pct', t: 'خصم نسبة من الحافز' }] },
         { k: 'inc_pct', t: 'نسبة الخصم من الحافز (%) — تُستخدم مع «خصم نسبة»', type: 'number' }
-      ], { inc_amount: st.inc_amount || 0, inc_absent_days: st.inc_absent_days || 2, inc_mode: st.inc_mode || 'full', inc_pct: st.inc_pct || 100 });
-      modal('إعداد الحافز — شهر ' + ym, h('div', null, f.el, note('المبلغ بيتطبق على كل العمال النشطين مرة واحدة. اللي غيابه يوصل الحد اللي تحدده بيتخصم من حافزه حسب الطريقة اللي تختارها، والسبب بيبان في سطره.')), [{ t: 'حفظ وتطبيق', kind: 'pri', fn: async (c) => { const b = f.get(); await POST('/payroll', { ym, inc: 1, inc_amount: b.inc_amount, inc_absent_days: b.inc_absent_days, inc_mode: b.inc_mode, inc_pct: b.inc_pct }); c(); toast('تم حفظ إعداد الحافز وتطبيقه على كل العمال'); render(); } }]);
+      ], { inc_amount: st.inc_amount || 0, inc_absent_days: st.inc_absent_days || 2, inc_mode: st.inc_mode || 'off', inc_pct: st.inc_pct || 100 });
+      modal('إعداد الحافز — شهر ' + ym, h('div', null, f.el, note('المبلغ بيتطبق على كل العمال النشطين مرة واحدة لو سيبته مكتوب. اللي غيابه يوصل الحد اللي تحدده بيتخصم من حافزه حسب الطريقة اللي تختارها، والسبب بيبان في سطره. اختيار «بدون خصم» بيوقف الخصم تمامًا.')), [{ t: 'حفظ وتطبيق', kind: 'pri', fn: async (c) => { const b = f.get(); await POST('/payroll', { ym, inc: 1, inc_amount: b.inc_amount, inc_absent_days: b.inc_absent_days, inc_mode: b.inc_mode, inc_pct: b.inc_pct }); c(); toast('تم حفظ إعداد الحافز وتطبيقه على كل العمال'); render(); } }]);
     };
     const full = [...cols, { t: '', f: r => btn('🖨 قسيمة', () => printPayslips([r], ym), 'sm') }, canW() ? { t: '', f: r => btn('مدخلات', () => edit(r), 'sm') } : null].filter(Boolean);
     const doc = h('div', { class: 'print-doc' }, coHead('كشف مرتبات شهر ' + ym), table(cols, rows, { foot: [null, 'الإجمالي', null, fmt(s('salary')), null, null, null, null, fmt(s('friday_value')), fmt(s('ot_value')), fmt(s('gross')), fmt(s('bonus')), fmt(s('incentive_cut')), fmt(s('extra')), fmt(s('advances')), null, fmt(s('deduction')), fmt(s('total_deductions')), fmt(s('net'))] }));
