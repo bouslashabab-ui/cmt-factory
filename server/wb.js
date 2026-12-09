@@ -234,6 +234,13 @@ async function payrollApi(req, u, body, q) {
   const m = req.method;
   if (!ymOk(q.ym || body.ym)) throw bad('الشهر غير صحيح');
   const ym = q.ym || body.ym;
+  if (m === 'POST' && body.all_bonus !== undefined && body.all_bonus !== null && body.all_bonus !== '') {
+    needWrite(u);
+    const amt = r2(num0(body.all_bonus, 'الحافز'));
+    await C.db().query('INSERT INTO payroll_inputs(emp_id,ym,bonus) SELECT id,?,? FROM employees WHERE active=1 ON DUPLICATE KEY UPDATE bonus=VALUES(bonus)', [ym, amt]);
+    await C.audit(u, 'update', 'payroll_bonus_all', 0, ym + ' bonus=' + amt);
+    return { ok: true, bonus: amt };
+  }
   if (m === 'POST') {
     needWrite(u); if (!body.emp_id) throw bad('اختر الموظف');
     const v = [+body.emp_id, ym, num0(body.ot_hours, 'الساعات الإضافية'), Math.round(num0(body.fridays, 'عدد الجمع')), r2(num0(body.advances, 'السلف')), r2(num0(body.deduction, 'الخصم')), r2(num0(body.bonus, 'bonus'))];
@@ -252,8 +259,9 @@ async function payrollApi(req, u, body, q) {
     const fri = r2(daily * (i.fridays || 0) * frx), ot = r2(nn(i.ot_hours) * hour * otx);
     const earned = r2(present * daily), gross = r2(earned + ot + fri);
     const dbl = String(st.pay_absence_double == null ? '1' : st.pay_absence_double) !== '0';
-    const ded = r2(nn(i.advances) + nn(i.deduction) + (dbl ? daily * absent : 0)), bonus = r2(nn(i.bonus)), net = r2(gross + bonus - ded);
-    return { emp_id: e.id, code: e.code, name: e.name, job: e.job, salary: nn(e.salary), present, absent, daily: r2(daily), hour: r2(hour), ot_hours: nn(i.ot_hours), fridays: +i.fridays || 0, ot_value: ot, friday_value: fri, earned, gross, bonus, advances: nn(i.advances), deduction: nn(i.deduction), absence_value: r2(daily * absent), total_deductions: ded, net, absence_double: dbl };
+    const bonusSet = r2(nn(i.bonus)), bonusForfeit = absent >= 2, bonus = bonusForfeit ? 0 : bonusSet;
+    const ded = r2(nn(i.advances) + nn(i.deduction) + (dbl ? daily * absent : 0)), net = r2(gross + bonus - ded);
+    return { emp_id: e.id, code: e.code, name: e.name, job: e.job, salary: nn(e.salary), present, absent, daily: r2(daily), hour: r2(hour), ot_hours: nn(i.ot_hours), fridays: +i.fridays || 0, ot_value: ot, friday_value: fri, earned, gross, bonus, bonus_set: bonusSet, bonus_forfeit: bonusForfeit, bonus_reason: bonusForfeit ? ('الحافز موقوف: غياب ' + absent + ' أيام') : '', advances: nn(i.advances), deduction: nn(i.deduction), absence_value: r2(daily * absent), total_deductions: ded, net, absence_double: dbl };
   }) };
 }
 
