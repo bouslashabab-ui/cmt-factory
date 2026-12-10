@@ -325,7 +325,8 @@ window.backupAll = async function () {
   if (secs.length) EXP.save('backup-' + day + '.xlsx', EXP.xlsx(secs, 'نسخة احتياطية'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   toast('تم تنزيل النسخة الاحتياطية (JSON + Excel)');
 };
-window.globalSearch = async function (q) {
+window.globalSearch = function (q) { if (window.QS) { QS.open(); QS.setQuery(String(q || '')); } };
+window.globalSearchOld = async function (q) {
   q = String(q || '').trim().toLowerCase(); if (!q) return;
   const [ord, st, cl, pay] = await Promise.all(['/orders', '/store', '/clients', '/payments'].map(p => GET(p).catch(() => [])));
   const has = (o) => JSON.stringify(Object.values(o || {})).toLowerCase().includes(q);
@@ -337,7 +338,7 @@ window.globalSearch = async function (q) {
   const body = res.length ? h('div', null, ...res.map(([t, s, k]) => h('div', { class: 'srow', style: 'padding:8px;border-bottom:1px solid #ddd;cursor:pointer', onclick: () => { document.querySelectorAll('.modal-back').forEach(m => m.remove()); openPage(k); } }, h('b', null, t + ': '), s))) : h('div', null, 'لا توجد نتائج');
   modal('نتائج البحث عن: ' + q, body, [{ t: 'إغلاق', fn: (c) => c() }]);
 };
-(function () { const add = () => { const tb = document.querySelector('.topbar'); if (!tb || tb.querySelector('.gsearch')) return; const inp = h('input', { class: 'gsearch', placeholder: '🔎 بحث شامل (كود/عميل/باركود)', style: 'padding:6px 10px;border-radius:8px;border:1px solid #ccc;min-width:180px', onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); globalSearch(inp.value); } } }); const b = h('button', { class: 'tbn', onclick: () => backupAll() }, '💾 نسخة احتياطية'); const t = tb.querySelector(':scope > .tbn'); tb.insertBefore(b, t); tb.insertBefore(inp, b); }; new MutationObserver(add).observe(document.body, { childList: true, subtree: true }); })();
+(function () { const add = () => { const tb = document.querySelector('.topbar'); if (!tb || tb.querySelector('.bk-btn')) return; const b = h('button', { class: 'tbn bk-btn', type: 'button', onclick: () => backupAll() }, '💾 نسخة احتياطية'); const t = tb.querySelector(':scope > .tbn'); tb.insertBefore(b, t); }; new MutationObserver(add).observe(document.body, { childList: true, subtree: true }); })();
 
 /* ---------- AI chat assistant (Gemini free tier): answers, drafts text, opens screens, prepares draft creates with explicit confirm ---------- */
 (function () {
