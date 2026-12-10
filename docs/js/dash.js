@@ -34,6 +34,74 @@
     parts.forEach(p => { const len = p.v / tot * C; g += '<circle class="donut-seg" r="' + R + '" cx="70" cy="70" fill="none" stroke="' + p.c + '" stroke-width="22" stroke-dasharray="' + len + ' ' + (C - len) + '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 70 70)"/>'; off += len; });
     const w = h('div', { class: 'chart-card', style: { display: 'flex', gap: '18px', alignItems: 'center' } }); w.innerHTML = '<svg viewBox="0 0 140 140" style="width:150px;flex:none">' + g + '</svg><div>' + parts.map(p => '<div style="margin:6px 0"><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:' + p.c + ';margin-left:8px"></i>' + p.l + ' <b>' + fmt(p.v) + '</b></div>').join('') + '</div>'; return w;
   }
+  /* ---------- my shortcuts: the user picks which screens sit on the home screen ---------- */
+  function shortcutsPanel() {
+    let scDrag = null;
+    const grid = h('div', { class: 'pb qa sc-grid' });
+    const panel = h('div', { class: 'panel sc-panel' });
+    const addBtn = h('button', { class: 'btn sm sc-addbtn', type: 'button', onclick: () => pickDialog(render) }, '➕ إضافة اختصار');
+    panel.append(h('div', { class: 'ph sc-ph' }, h('span', null, '⭐ اختصاراتي'), h('span', { class: 'sc-tools' }, addBtn)), grid);
+    function render() {
+      grid.innerHTML = '';
+      const keys = (window.UIP ? UIP.shortcuts() : []).filter(k => MZ.pages[k] && (typeof canSee !== 'function' || canSee(k)));
+      if (!keys.length) grid.append(h('div', { class: 'sc-empty' }, 'مفيش اختصارات دلوقتي. اضغط «➕ إضافة اختصار» واختار الشاشات اللي تحبها.'));
+      keys.forEach(k => {
+        const m = window.UIP ? UIP.pageMeta(k) : { icon: '▫', title: k };
+        const b = h('button', { class: 'qa-b sc-b', type: 'button', draggable: 'true', 'data-k': k, title: 'اضغط للفتح · اسحبني لتغيير الترتيب', onclick: () => openPage(k) },
+          h('span', null, m.icon), m.title,
+          h('b', { class: 'sc-x', title: 'إزالة من الرئيسية', onclick: (e) => { e.stopPropagation(); UIP.setShortcuts(UIP.shortcuts().filter(x => x !== k)); render(); } }, '×'));
+        b.addEventListener('dragstart', (e) => { scDrag = k; try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', k); } catch (x) {} b.classList.add('dragging'); });
+        b.addEventListener('dragend', () => { scDrag = null; b.classList.remove('dragging'); });
+        b.addEventListener('dragover', (e) => {
+          if (!scDrag) return;
+          e.preventDefault();
+          const r = b.getBoundingClientRect(), ltr = document.documentElement.getAttribute('dir') === 'ltr';
+          const right = (e.clientX - r.left) > r.width / 2;
+          const after = ltr ? right : !right;
+          b.classList.toggle('drop-r', after); b.classList.toggle('drop-l', !after);
+        });
+        b.addEventListener('dragleave', () => b.classList.remove('drop-l', 'drop-r'));
+        b.addEventListener('drop', (e) => {
+          if (!scDrag) return;
+          e.preventDefault();
+          const after = b.classList.contains('drop-r');
+          b.classList.remove('drop-l', 'drop-r');
+          const key = scDrag; scDrag = null;
+          if (key && key !== k) { UIP.moveShortcut(key, k, after); render(); }
+        });
+        grid.append(b);
+      });
+    }
+    function pickDialog(done) {
+      const list = h('div', { class: 'sc-pick' });
+      const search = h('input', { class: 'inp', placeholder: 'ابحث عن شاشة...' });
+      const draw = () => {
+        const q = search.value.trim().toLowerCase();
+        list.innerHTML = '';
+        UIP.pageCatalog().forEach(g => {
+          const items = g.items.filter(i => !q || i[1].toLowerCase().indexOf(q) >= 0 || g.s.toLowerCase().indexOf(q) >= 0);
+          if (!items.length) return;
+          list.append(h('div', { class: 'sc-grp' }, h('h5', null, g.s),
+            h('div', { class: 'sc-rows' }, items.map(i => {
+              const on = UIP.shortcuts().indexOf(i[2]) >= 0;
+              return h('button', { class: 'sc-row' + (on ? ' on' : ''), type: 'button', onclick: () => {
+                const cur = UIP.shortcuts().slice(), j = cur.indexOf(i[2]);
+                if (j >= 0) cur.splice(j, 1); else cur.push(i[2]);
+                UIP.setShortcuts(cur); draw(); done();
+              } }, h('i', null, i[0]), h('span', null, i[1]), h('b', null, on ? '✓' : '+'));
+            }))));
+        });
+        if (!list.children.length) list.append(h('div', { class: 'sc-empty' }, 'مفيش نتايج'));
+      };
+      search.addEventListener('input', draw);
+      draw();
+      modal('اختار الشاشات اللي تظهر في الرئيسية', h('div', { class: 'sc-pickwrap' }, search, list),
+        [{ t: 'تم', kind: 'pri', fn: (c) => c() }, { t: 'الافتراضي', fn: (c) => { UIP.resetShortcuts(); done(); c(); } }], { wide: true });
+    }
+    render();
+    return panel;
+  }
+
   MZ.pages.home = P.home = async () => {
     const root = await orig(); const extra = h('div', { class: 'dash-x' });
     const hr = new Date().getHours(), greet = hr < 12 ? 'صباح الخير' : hr < 18 ? 'مساء الخير' : 'مساء النور';
@@ -48,8 +116,7 @@
     const st = jobs[0].status === 'fulfilled' ? jobs[0].value : null, inv = jobs[1].status === 'fulfilled' ? jobs[1].value : null;
     if (st) { const I = st.income || {}, rv = +I.total_revenue || 0, ex = +I.total_expense || 0, nt = +I.net || 0, mx = Math.max(rv, ex, Math.abs(nt), Math.abs(+st.cash || 0), 1); extra.append(h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'الموقف المالي منذ بداية ' + y), h('div', { class: 'pb' }, bar('الإيرادات', rv, mx, '#3547e0'), bar('المصروفات', ex, mx, '#f0457a'), bar('صافي الربح', Math.abs(nt), mx, nt >= 0 ? '#3547e0' : '#b3261e'), bar('النقدية', Math.abs(+st.cash || 0), mx, '#0f1437')))); }
     if (inv) { if (!Array.isArray(inv.rows)) inv.rows = []; try { const cats = {}; inv.rows.forEach(r => { const k = r.category || r.name || '-'; cats[k] = (cats[k] || 0) + (+r.value || 0); }); const cl = ['#3547e0', '#7a5af8', '#0ea5e9', '#14b8a6', '#f0457a', '#64748b']; const parts = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 6).map((e, i) => ({ l: e[0], v: e[1], c: cl[i] })).filter(p => p.v > 0); if (parts.length) extra.append(h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'توزيع قيمة المخزون'), donut(parts))); } catch (e) {} const low = inv.rows.filter(r => r.low); extra.append(h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'المخزون: القيمة ' + fmt(inv.total_value)), h('div', { class: 'pb' }, low.length ? low.map(r => h('div', { class: 'alert-line' }, '⚠ ' + r.name + ': الرصيد ' + r.qty + ' (الحد ' + r.min_qty + ')')) : (inv.rows.length ? '✔ لا توجد أصناف تحت الحد الأدنى' : 'لا أصناف بعد. أضف من: المخزون ثم الأصناف والمخازن.')))); }
-    const qa = [['📥', 'استلام قماش', 'store'], ['✂', 'أمر قص', 'orders'], ['💰', 'مقبوضة', 'payments'], ['📒', 'قيد يومية', 'gl_journal'], ['📦', 'المخزون', 'inv_stock'], ['🧾', 'الإقفال اليومي', 'daily_close']].filter(x => MZ.pages[x[2]]);
-    extra.append(h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'اختصارات سريعة'), h('div', { class: 'pb qa' }, qa.map(x => h('button', { class: 'qa-b', onclick: () => openPage(x[2]) }, h('span', null, x[0]), x[1])))));
+    extra.append(shortcutsPanel());
     root.append(extra); return root;
   };
 })();
