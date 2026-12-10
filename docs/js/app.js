@@ -9,11 +9,11 @@ const MENUS = [
   ['القماش والقص', [['📥', 'مخزن استلام القماش', 'store'], ['✂', 'أمر القص التفصيلي', 'orders'], ['🖨', 'تتبع الخارج والراجع (طباعة)', 'outs'], ['📈', 'ربحية أوامر القص', 'profit'], ['👷', 'إنتاجية العمال', 'productivity'], ['🧵', 'مكونات الموديل (BOM)', 'bom'], ['🔎', 'تقرير الجودة والعيوب', 'quality'], ['🎨', 'مصفوفة المقاس × اللون', 'sizecolor']]],
   ['الحسابات', [['💰', 'سجل مقبوضات العملاء', 'payments'], ['📒', 'حسابات العملاء المجمعة', 'accounts'], ['📑', 'كشف حساب العميل', 'acctstmt'], ['💸', 'المصروفات', 'expenses'], ['🗓', 'حضور وانصراف العمال', 'attendance'], ['💵', 'المرتبات', 'payroll'], ['⏳', 'أعمار الديون', 'aging'], ['🧾', 'الإقفال اليومي', 'daily_close'], ['📚', 'دليل الحسابات', 'gl_accounts'], ['📒', 'قيود اليومية', 'gl_journal'], ['📖', 'دفتر الأستاذ', 'gl_ledger'], ['👥', 'أستاذ مساعد العملاء', 'gl_subledger'], ['⚖', 'ميزان المراجعة', 'gl_trial'], ['📊', 'القوائم المالية', 'gl_statements'], ['💧', 'قائمة التدفقات النقدية', 'cash_flow'], ['🏦', 'التسوية البنكية', 'bank_rec'], ['🏗️', 'الأصول الثابتة', 'assets'], ['📆', 'الاستحقاقات والمقدمات', 'accruals'], ['🧾', 'ضريبة القيمة المضافة', 'vat'], ['🔒', 'إقفال الفترة', 'gl_close']]],
   ['المخزون', [['📦', 'رصيد المخزون', 'inv_stock'], ['🛒', 'النواقص وإعادة الطلب', 'inv_short'], ['📑', 'أوامر الشراء', 'po'], ['🏷', 'الأصناف والمخازن', 'inv_items'], ['🧾', 'حركات المخزون', 'inv_moves'], ['📇', 'كارت الصنف', 'inv_card'], ['📋', 'جرد المخزون', 'inv_count']]],
-  ['المزيد', [['🤖', 'المساعد الذكي', 'assistant'], ['⚙', 'الإعدادات', 'settings', 'admin'], ['👤', 'المستخدمون', 'users', 'admin'], ['🕵', 'سجل المراجعة', 'audit', 'admin'], ['🗄', 'النسخ الاحتياطي', 'backups', 'admin']]]
+  ['المزيد', [['🤖', 'المساعد الذكي', 'assistant'], ['📥', 'استيراد ذكي (Excel)', 'import'], ['⚙', 'الإعدادات', 'settings', 'admin'], ['👤', 'المستخدمون', 'users', 'admin'], ['🕵', 'سجل المراجعة', 'audit', 'admin'], ['🗄', 'النسخ الاحتياطي', 'backups', 'admin']]]
 ];
 const TOOLBAR = [['🏠', 'الرئيسية', 'home'], ['🧾', 'الفواتير', 'sinv_list'], ['📥', 'مخزن القماش', 'store'], ['✂', 'أمر القص', 'orders'], ['🖨', 'الخارج والراجع', 'outs'], ['💰', 'المقبوضات', 'payments'], ['📒', 'حسابات العملاء', 'accounts'], ['🗓', 'الحضور', 'attendance'], ['💵', 'المرتبات', 'payroll']];
 const TITLES = {}; MENUS.forEach(m => m[1].forEach(i => { TITLES[i[2]] = i[1]; })); TITLES.home = 'الرئيسية';
-const PAGE_PERM = { po: 'inventory', sinv_list: 'invoices', sinv_new: 'invoices', pinv_list: 'invoices', pinv_new: 'invoices', branches: 'invoices', clients: 'masters', models: 'masters', stages: 'masters', employees: 'hr', store: 'fabric', orders: 'fabric', outs: 'fabric', payments: 'accounts', accounts: 'accounts', acctstmt: 'accounts', inv_stock: 'inventory', inv_short: 'inventory', inv_items: 'inventory', inv_moves: 'inventory', inv_card: 'inventory', inv_count: 'inventory', gl_accounts: 'accounting', gl_journal: 'accounting', gl_ledger: 'accounting', gl_subledger: 'accounting', gl_suppliers: 'accounting', gl_supledger: 'accounting', supplier_statement: 'accounting', gl_trial: 'accounting', gl_statements: 'accounting', cash_flow: 'accounting', bank_rec: 'accounting', assets: 'accounting', accruals: 'accounting', vat: 'accounting', gl_close: 'accounting', assistant: 'tools', daily_close: 'tools', stages_board: 'tools', expenses: 'tools', profit: 'tools', productivity: 'fabric', bom: 'masters', quality: 'fabric', sizecolor: 'fabric', aging: 'tools', attendance: 'hr', payroll: 'hr', receipts: 'fabric', cuts: 'fabric', prod: 'fabric', deliveries: 'fabric', invoices: 'fabric' };
+const PAGE_PERM = { import: 'tools', po: 'inventory', sinv_list: 'invoices', sinv_new: 'invoices', pinv_list: 'invoices', pinv_new: 'invoices', branches: 'invoices', clients: 'masters', models: 'masters', stages: 'masters', employees: 'hr', store: 'fabric', orders: 'fabric', outs: 'fabric', payments: 'accounts', accounts: 'accounts', acctstmt: 'accounts', inv_stock: 'inventory', inv_short: 'inventory', inv_items: 'inventory', inv_moves: 'inventory', inv_card: 'inventory', inv_count: 'inventory', gl_accounts: 'accounting', gl_journal: 'accounting', gl_ledger: 'accounting', gl_subledger: 'accounting', gl_suppliers: 'accounting', gl_supledger: 'accounting', supplier_statement: 'accounting', gl_trial: 'accounting', gl_statements: 'accounting', cash_flow: 'accounting', bank_rec: 'accounting', assets: 'accounting', accruals: 'accounting', vat: 'accounting', gl_close: 'accounting', assistant: 'tools', daily_close: 'tools', stages_board: 'tools', expenses: 'tools', profit: 'tools', productivity: 'fabric', bom: 'masters', quality: 'fabric', sizecolor: 'fabric', aging: 'tools', attendance: 'hr', payroll: 'hr', receipts: 'fabric', cuts: 'fabric', prod: 'fabric', deliveries: 'fabric', invoices: 'fabric' };
 const canSee = (key) => { const k = PAGE_PERM[key]; if (!k) return true; const ps = (MZ.user && MZ.user.perms) || ['*']; return ps.includes('*') || ps.includes(k); };
 
 async function openPage(key) {
@@ -35,26 +35,39 @@ function buildTopnav(nm) {
   const MORE = '__more__';
   let openSec = null;
   const panel = h('div', { class: 'tn-panel', role: 'menu' });
-  const allSecs = MENUS.filter(([t, items]) => items.filter(adminOk).length).map(([t, items]) => [t, items.filter(adminOk)]);
-  let visSecs = allSecs.slice(), overSecs = [];
+  /* sections + their tabs come from the user's own saved order (pers.js) */
+  const secsAll = () => (window.UIP ? UIP.navLayout() : MENUS.map(([t, items]) => ({ s: t, items })))
+    .filter(g => g.items.filter(adminOk).length).map(g => [g.s, g.items.filter(adminOk)]);
+  let visSecs = [], overSecs = [];
   let secBtns = {}; let navBtns = [];
   const homeBtn = h('button', { class: 'tn-sec tn-home', onclick: () => { closePanel(); openPage('home'); } }, '🏠 الرئيسية');
   function closePanel() { openSec = null; panel.classList.remove('open'); Object.values(secBtns).forEach(b => b.setAttribute('aria-expanded', 'false')); }
-  const itemBtn = (i) => h('button', { class: 'tn-item', role: 'menuitem', onclick: () => { closePanel(); openPage(i[2]); } }, h('i', null, i[0]), h('span', null, i[1]));
+  const itemBtn = (i, sec) => h('button', { class: 'tn-item', role: 'menuitem', 'data-k': i[2], 'data-sec': sec || '', draggable: 'true', title: 'اسحبني لتغيير مكاني', onclick: () => { closePanel(); openPage(i[2]); } }, h('i', null, i[0]), h('span', null, i[1]));
+  function reopenPanel() {
+    const t = openSec; if (!t) return;
+    if (t === MORE) { if (overSecs.length) openPanel(MORE, []); else closePanel(); return; }
+    const g = visSecs.filter(x => x[0] === t)[0];
+    if (g) openPanel(t, g[1]); else closePanel();
+  }
+  const onMoved = () => { layout(); reopenPanel(); };
   function openPanel(t, items) {
     panel.innerHTML = '';
     if (t === MORE) {
       panel.append(h('div', { class: 'tn-grid tn-ovgrid' }, overSecs.map(([gt, gitems]) =>
-        h('div', { class: 'tn-ovg' }, h('h4', null, gt), h('div', { class: 'tn-ovitems' }, gitems.map(itemBtn))))));
+        h('div', { class: 'tn-ovg' }, h('h4', null, gt), h('div', { class: 'tn-ovitems' }, gitems.map(i => itemBtn(i, gt)))))));
     } else {
-      panel.append(h('div', { class: 'tn-grid' }, items.map(itemBtn)));
+      panel.append(h('div', { class: 'tn-grid' }, items.map(i => itemBtn(i, t))));
     }
+    if (window.UIP) UIP.wireDrag(panel, t === MORE ? '' : t, onMoved);
     panel.classList.add('open'); openSec = t;
     Object.keys(secBtns).forEach(k => secBtns[k].setAttribute('aria-expanded', k === t ? 'true' : 'false'));
   }
   const mkSecBtn = (t, items, label) => {
     const b = h('button', { class: 'tn-sec', 'aria-expanded': 'false', 'aria-haspopup': 'true',
       onclick: (e) => { e.stopPropagation(); if (openSec === t) closePanel(); else openPanel(t, items); },
+      ondragover: (e) => { if (window.UIP && UIP.dragKey() && t !== MORE) { e.preventDefault(); b.classList.add('drop-on'); } },
+      ondragleave: () => b.classList.remove('drop-on'),
+      ondrop: (e) => { if (!window.UIP || t === MORE) return; e.preventDefault(); e.stopPropagation(); b.classList.remove('drop-on'); UIP.dropOnSection(t, onMoved); },
       onkeydown: (e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const i = navBtns.indexOf(b); const n = navBtns[(i + (e.key === 'ArrowLeft' ? 1 : -1) + navBtns.length) % navBtns.length]; n.focus(); }
         else if (e.key === 'Escape') { closePanel(); }
@@ -72,7 +85,7 @@ function buildTopnav(nm) {
   renderSecs();
   function layout() {
     if (!bar.isConnected) return;
-    visSecs = allSecs.slice(); overSecs = []; renderSecs();
+    visSecs = secsAll(); overSecs = []; renderSecs();
     let guard = 0;
     while (secsNav.scrollWidth > secsNav.clientWidth && visSecs.length > 1 && guard++ < 12) {
       overSecs.unshift(visSecs.pop());
@@ -157,9 +170,9 @@ function shell() {
   const app = $('#app'); app.innerHTML = '';
   const adminOk = (i) => (i[3] !== 'admin' || MZ.user.role === 'admin') && canSee(i[2]);
   const nav = [h('div', { class: 'navg' }, h('div', { class: 'nv', 'data-k': 'home', onclick: () => openPage('home') }, h('i', null, '🏠'), 'الرئيسية'))];
-  MENUS.forEach(([t, items]) => {
-    const vis = items.filter(adminOk); if (!vis.length) return;
-    nav.push(h('div', { class: 'navg' }, h('b', null, t), vis.map(i => h('div', { class: 'nv', 'data-k': i[2], onclick: () => { openPage(i[2]); $('.side').classList.remove('open'); } }, h('i', null, i[0]), i[1]))));
+  (window.UIP ? UIP.navLayout() : MENUS.map(([t, items]) => ({ s: t, items }))).forEach(g => {
+    const vis = g.items.filter(adminOk); if (!vis.length) return;
+    nav.push(h('div', { class: 'navg' }, h('b', null, g.s), vis.map(i => h('div', { class: 'nv', 'data-k': i[2], onclick: () => { openPage(i[2]); $('.side').classList.remove('open'); } }, h('i', null, i[0]), i[1]))));
   });
   const nm = (MZ.user.name || MZ.user.username || '?');
   const side = h('aside', { class: 'side' },
@@ -168,6 +181,7 @@ function shell() {
     h('div', { class: 'me' }, h('div', { class: 'av' }, nm.trim().charAt(0)), h('div', null, nm, h('small', null, ROLE_AR[MZ.user.role] || '')), muteBtn(), h('button', { onclick: logout }, 'خروج')));
   const main = h('div', { class: 'main' },
     h('div', { class: 'topbar' }, h('button', { class: 'burger', onclick: () => side.classList.toggle('open') }, '☰'), h('div', { class: 'tabs', id: 'tabs' }),
+      h('button', { class: 'tbn qs-btn', type: 'button', title: 'بحث سريع في كل النظام (Ctrl+K)', onclick: () => { if (window.QS) QS.open(); } }, '🔍 بحث'),
       notifBell(), h('button', { class: 'tbn', onclick: themePicker, title: 'سمات النظام' }, '🎨 السمات'), h('button', { class: 'tbn lang-btn', type: 'button', onclick: () => I18N_SET(I18N.lang === 'en' ? 'ar' : 'en') }, '🌐 EN'), h('button', { class: 'tbn', onclick: () => printPage() }, '🖨 طباعة'), h('button', { class: 'tbn', onclick: () => exportChooser() }, '⬇ تصدير'), h('div', { class: 'today today-plain' }, new Date().toLocaleDateString(window.MZ_LOC ? MZ_LOC() : 'ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))),
     h('div', { id: 'desk' }));
   app.append(...buildTopnav(nm), side, main);
@@ -184,7 +198,7 @@ async function boot() {
   const app = $('#app');
   if (!MZ.api) { app.textContent = 'إعداد الخادم غير موجود'; return; }
   if (MZ.token) {
-    try { const me = await GET('/me'); MZ.user = me.user; MZ.settings = me.settings; if (me.user.theme && me.user.theme !== MZ.theme) applyTheme(me.user.theme); await Promise.all(['clients', 'models', 'stages'].map(n => load(n, true))); shell(); return; }
+    try { const me = await GET('/me'); MZ.user = me.user; MZ.settings = me.settings; if (window.UIP) UIP.load(); if (me.user.theme && me.user.theme !== MZ.theme) applyTheme(me.user.theme); await Promise.all(['clients', 'models', 'stages'].map(n => load(n, true))); shell(); return; }
     catch (e) { sessionStorage.removeItem('cmt_tok'); try { localStorage.removeItem('cmt_tok'); } catch (x) {} MZ.token = null; try { history.replaceState(null, '', location.pathname); } catch (x) {} }
   }
   loginScreen();
