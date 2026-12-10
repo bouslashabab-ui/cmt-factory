@@ -29,7 +29,8 @@ const screenPerms = (u) => {
   if (u.perms) { try { const a = JSON.parse(u.perms); if (Array.isArray(a)) return a.filter(permTok); } catch (e) { /* fall through */ } }
   return ALL_SCREENS.slice();
 };
-const pub = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, theme: u.theme || null, perms: screenPerms(u).concat(u.role === 'viewer' ? [] : ['write']) });
+const parseUi = (s) => { try { const o = JSON.parse(s || 'null'); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
+const pub = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, theme: u.theme || null, ui: parseUi(u.ui), perms: screenPerms(u).concat(u.role === 'viewer' ? [] : ['write']) });
 async function auth(req) {
   const h = req.headers.authorization || '';
   const p = C.verify(h.startsWith('Bearer ') ? h.slice(7) : '');
@@ -641,11 +642,56 @@ async function reports(kind, q) {
   throw new HttpError(404, 'تقرير غير موجود');
 }
 
+/* ---------- quick search: one fast pass over the screens the user may see ---------- */
+async function quickSearch(term, u) {
+  const t = String(term || '').trim().slice(0, 60);
+  const out = { q: t, groups: [] };
+  if (t.length < 2) return out;
+  const like = '%' + t.replace(/[%_\\]/g, '') + '%';
+  const perm = (p) => u.perms.includes('*') || u.perms.includes(p);
+  const P = [like, like, like];
+  const jobs = [];
+  const add = (idx, label, page, permKey, sql, map) => {
+    if (!perm(permKey)) return;
+    jobs.push(Q(sql, P).then(rows => ({ idx, label, items: (rows || []).map(r => Object.assign({ page }, map(r))) })).catch(() => null));
+  };
+  add(1, 'العملاء', 'clients', 'masters',
+    'SELECT id,code,name,phone FROM clients WHERE name LIKE ? OR code LIKE ? OR phone LIKE ? ORDER BY name LIMIT 5',
+    (r) => ({ t: r.name, sub: [r.code, r.phone].filter(Boolean).join(' · ') }));
+  add(2, 'الموديلات', 'models', 'masters',
+    'SELECT m.code,m.name,m.price,c.name client_name FROM models m LEFT JOIN clients c ON c.id=m.client_id WHERE m.name LIKE ? OR m.code LIKE ? OR c.name LIKE ? ORDER BY m.code LIMIT 5',
+    (r) => ({ t: r.name, sub: [r.code, r.client_name, r.price ? 'سعر ' + r.price : ''].filter(Boolean).join(' · ') }));
+  add(3, 'أصناف المخزون', 'inv_items', 'inventory',
+    'SELECT code,name,unit FROM inv_items WHERE name LIKE ? OR code LIKE ? OR unit LIKE ? ORDER BY code LIMIT 5',
+    (r) => ({ t: r.name, sub: [r.code, r.unit].filter(Boolean).join(' · ') }));
+  add(4, 'الموظفون', 'employees', 'hr',
+    'SELECT code,name,job FROM employees WHERE name LIKE ? OR code LIKE ? OR job LIKE ? ORDER BY name LIMIT 5',
+    (r) => ({ t: r.name, sub: [r.code, r.job].filter(Boolean).join(' · ') }));
+  add(5, 'الموردون', 'gl_suppliers', 'accounting',
+    'SELECT code,name,phone FROM suppliers WHERE name LIKE ? OR code LIKE ? OR phone LIKE ? ORDER BY name LIMIT 5',
+    (r) => ({ t: r.name, sub: [r.code, r.phone].filter(Boolean).join(' · ') }));
+  add(6, 'فواتير المبيعات والمشتريات', '', 'invoices',
+    'SELECT s.id,s.no,s.date,s.total,s.type,COALESCE(c.name,p.name,\'\') party FROM sales_invoices s LEFT JOIN clients c ON c.id=s.client_id LEFT JOIN suppliers p ON p.id=s.supplier_id WHERE s.no LIKE ? OR c.name LIKE ? OR p.name LIKE ? ORDER BY s.id DESC LIMIT 5',
+    (r) => ({ t: r.no + ' · ' + r.party, sub: [r.date, 'إجمالي ' + r.total].filter(Boolean).join(' · '), page: 'sinv_view_' + r.id }));
+  add(7, 'أوامر القص', 'orders', 'fabric',
+    'SELECT o.code,o.date,o.model_name,c.name client_name FROM cut_orders o LEFT JOIN clients c ON c.id=o.client_id WHERE o.code LIKE ? OR c.name LIKE ? OR o.model_name LIKE ? ORDER BY o.id DESC LIMIT 5',
+    (r) => ({ t: r.code, sub: [r.date, r.client_name, r.model_name].filter(Boolean).join(' · ') }));
+  add(8, 'المقبوضات', 'payments', 'accounts',
+    'SELECT p.date,p.amount,c.name client_name FROM payments p JOIN clients c ON c.id=p.client_id WHERE c.name LIKE ? OR p.notes LIKE ? OR p.method LIKE ? ORDER BY p.id DESC LIMIT 5',
+    (r) => ({ t: r.client_name + ' · ' + r.amount, sub: [r.date].filter(Boolean).join('') }));
+  add(9, 'المصروفات', 'expenses', 'tools',
+    'SELECT date,category,amount FROM expenses WHERE category LIKE ? OR notes LIKE ? OR cut_code LIKE ? ORDER BY id DESC LIMIT 5',
+    (r) => ({ t: r.category + ' · ' + r.amount, sub: r.date }));
+  const got = (await Promise.all(jobs)).filter(Boolean).sort((a, b) => a.idx - b.idx);
+  got.forEach(g => { if (g.items.length) out.groups.push({ label: g.label, items: g.items }); });
+  return out;
+}
+
 // ---------- router ----------
 async function route(req, url, body) {
   const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
   const q = Object.fromEntries(url.searchParams); const m = req.method; const head = parts[0];
-  if (head === 'health') return { ok: true, t: Date.now(), v: 61 };
+  if (head === 'health') return { ok: true, t: Date.now(), v: 62 };
   if (head === 'status') { const [r] = await C.db().query('SELECT COUNT(*) c FROM users'); let lt = null; try { const [t] = await C.db().query("SELECT v FROM settings WHERE k='login_theme'"); lt = t[0] ? t[0].v : null; } catch (e) {} return { setup_needed: r[0].c === 0, login_theme: lt }; }
   if (head === 'setup' && m === 'POST') { await setup(body); return { ok: true }; }
   if (head === 'login' && m === 'POST') return login(body, req.socket.remoteAddress || 'ip');
@@ -671,6 +717,14 @@ async function route(req, url, body) {
     if (!THEMES.includes(t)) throw bad('سمة غير معروفة');
     await C.db().query('UPDATE users SET theme=? WHERE id=?', [t, u.id]);
     await C.audit(u, 'theme', 'user', u.id); return { ok: true };
+  }
+  if (head === 'ui' && m === 'PUT') {
+    /* personal layout only (menu order + home shortcuts): cosmetic, so every role may save its own */
+    let j;
+    try { j = JSON.stringify((body && body.ui) || {}); } catch (e) { throw bad('بيانات غير صالحة'); }
+    if (j.length > 4000) throw bad('التخصيص أطول من المسموح');
+    await C.db().query('UPDATE users SET ui=? WHERE id=?', [j, u.id]);
+    return { ok: true };
   }
   if (head === 'settings') {
     if (m === 'GET') return C.getSettings();
@@ -744,6 +798,7 @@ async function route(req, url, body) {
   if (head === 'invoices') return invoicesApi(req, u, id, body);
   if (head === 'unbilled') return unbilled(+q.client_id);
   if (head === 'reports') return reports(parts[1], q);
+  if (head === 'search' && m === 'GET') return quickSearch(String(q.q || ''), u);
   throw new HttpError(404, 'مسار غير موجود');
 }
 
@@ -753,7 +808,7 @@ const server = http.createServer(async (req, res) => {
   const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...CORS }); res.end(JSON.stringify(obj)); };
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/' || url.pathname === '/api/health') return send(200, { ok: true, ready, v: 61, error: startErr ? String(startErr.message || startErr) : undefined });
+  if (url.pathname === '/' || url.pathname === '/api/health') return send(200, { ok: true, ready, v: 62, error: startErr ? String(startErr.message || startErr) : undefined });
   if (!ready) return send(503, { error: startErr ? 'تعذر الاتصال بقاعدة البيانات' : 'الخادم يبدأ التشغيل، حاول بعد لحظات' });
   let raw = '';
   req.on('data', (c) => { raw += c; if (raw.length > 2e6) req.destroy(); });
@@ -780,6 +835,8 @@ C.initDb().then(async (n) => {
   try { await C.db().query('ALTER TABLE users ADD COLUMN email VARCHAR(160) NULL'); }
   catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') throw e; }
   try { await C.db().query('ALTER TABLE users ADD COLUMN perms TEXT NULL'); }
+  catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') throw e; }
+  try { await C.db().query('ALTER TABLE users ADD COLUMN ui TEXT NULL'); }
   catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') throw e; }
   await WB.migrate(C.db()); ready = true; console.log('db ready', n);
 }).catch((e) => { startErr = e; console.error('db init failed', e.message); });
