@@ -347,10 +347,59 @@ async function dailyClose(q) {
   const ords = await one('SELECT COUNT(*) n FROM cut_orders WHERE date=?');
   return { date: d, production: prod, deliveries: { n: del.n || 0, qty: Number(delq.q || 0) }, receipts: rec.n || 0, orders: ords.n || 0, payments: { n: pay.n || 0, total: Number(pay.s || 0) }, expenses: { n: exp.n || 0, total: Number(exp.s || 0) }, attendance: att };
 }
+/* ---------- smart import: the AI reads a sheet's columns and says what it is ----------
+   Only the column names and a few sample cells are sent (no full file, no other records).
+   The client always shows the guess and the column mapping for the user to confirm, and the
+   rows are saved through the normal API with the user's own token, so permissions, period
+   locks and the audit log apply exactly as if the user typed them. */
+const IMPORT_CATALOG = {
+  clients: { label: 'العملاء (أصحاب القماش)', perm: 'masters', fields: ['code', 'name', 'phone', 'address', 'notes'] },
+  models: { label: 'الموديلات وسعر التصنيع', perm: 'masters', fields: ['code', 'name', 'client_name', 'price', 'description'] },
+  employees: { label: 'الموظفون', perm: 'hr', fields: ['code', 'name', 'job', 'salary'] },
+  suppliers: { label: 'الموردون', perm: 'accounting', fields: ['code', 'name', 'phone', 'notes'] },
+  inv_items: { label: 'أصناف المخزون', perm: 'inventory', fields: ['code', 'name', 'unit', 'min_qty', 'sell_price'] }
+};
+let impHits = [];
+async function importAi(body, u) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return { error: 'الذكاء الاصطناعي غير مفعّل على الخادم، هيتم التعرف على الملف من عناوين الأعمدة.' };
+  const headers = (Array.isArray(body && body.headers) ? body.headers : []).map(x => String(x == null ? '' : x).slice(0, 60)).slice(0, 40);
+  if (!headers.length) return { error: 'لا توجد أعمدة في الملف.' };
+  const allowed = Object.keys(IMPORT_CATALOG).filter(m => aiPerm(u, IMPORT_CATALOG[m].perm));
+  if (!allowed.length) return { error: 'لا تملك صلاحية استيراد أي نوع بيانات.' };
+  const now = Date.now(); impHits = impHits.filter(t => now - t < 60000);
+  if (impHits.length >= 20) return { error: 'طلبات كثيرة في دقيقة واحدة، حاول بعد قليل.' };
+  impHits.push(now);
+  const sample = (Array.isArray(body.sample) ? body.sample : []).slice(0, 6)
+    .map(r => (Array.isArray(r) ? r : []).map(x => String(x == null ? '' : x).slice(0, 40)).slice(0, 40));
+  const sys = [
+    'أنت محلل ملفات داخل نظام ERP لمصنع ملابس (تصنيع للغير: العميل يملك القماش، المصنع يقص ويخيط ويسلّم).',
+    'مهمتك: معرفة نوع الشيت وأي عمود يقابل أي حقل في النظام.',
+    'أعد كائن JSON واحدًا فقط بالشكل: {"module":"...","mapping":{"code":0,"name":1},"confidence":0.9,"reason":"سطر قصير"}',
+    'mapping: اسم الحقل ومفتاحه رقم العمود (يبدأ من 0). اذكر فقط الحقول التي لها عمود واضح، ولا تخترع أعمدة.',
+    'الأنواع المتاحة لهذا المستخدم: ' + allowed.map(m => m + ' = ' + IMPORT_CATALOG[m].label + ' (حقول: ' + IMPORT_CATALOG[m].fields.join('/') + ')').join('; ') + '.',
+    'لو الملف لا يشبه أي نوع، اجعل module نصًا فارغًا واكتب في reason ما يحتاجه.',
+    'confidence رقم من 0 إلى 1 يعبّر عن مدى تأكدك.'
+  ].join('\n');
+  const text = 'اسم الملف: ' + String((body && body.name) || '').slice(0, 120) +
+    '\nالأعمدة (مرقمة): ' + headers.map((x, i) => i + '=' + x).join(' | ') +
+    '\nأول صفوف البيانات:\n' + sample.map(r => r.join(' | ')).join('\n');
+  const j = await aiGemini(key, sys, [{ role: 'user', parts: [{ text }] }]);
+  if (j.error) return j;
+  const mod = allowed.indexOf(j.module) >= 0 ? j.module : '';
+  const mapping = {};
+  Object.keys(j.mapping && typeof j.mapping === 'object' ? j.mapping : {}).forEach(k => {
+    const i = Number(j.mapping[k]);
+    if (mod && IMPORT_CATALOG[mod].fields.indexOf(k) >= 0 && Number.isInteger(i) && i >= 0 && i < headers.length) mapping[k] = i;
+  });
+  return { module: mod, mapping, confidence: typeof j.confidence === 'number' ? Math.max(0, Math.min(1, j.confidence)) : null, reason: String(j.reason || '').slice(0, 200) };
+}
+
 async function api(head, req, u, id, body, q) {
   if (head === 'daily-close' && req.method === 'GET') return dailyClose(q || {});
   if (head === 'ai-ask' && req.method === 'POST') return aiAsk(body);
   if (head === 'ai-chat' && req.method === 'POST') return aiChat(body, u);
+  if (head === 'import-ai' && req.method === 'POST') return importAi(body, u);
   if (head === 'expenses') return expensesApi(req, u, id, body);
   if (head === 'profit') return profit();
   if (head === 'aging') return aging();
