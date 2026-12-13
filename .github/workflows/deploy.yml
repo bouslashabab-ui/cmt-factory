@@ -1,0 +1,24 @@
+name: deploy-api
+
+# Render's own Auto-Deploy (set to "On Commit") does not fire for this
+# service: the repo has no GitHub App / webhook connection, so every deploy
+# has been manual. This workflow calls the service's Deploy Hook instead.
+# The hook URL lives in the RENDER_DEPLOY_HOOK repository secret - never
+# put it in this file.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger a Render deploy of cmt-factory-api
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "RENDER_DEPLOY_HOOK secret is missing"
+            exit 1
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK" -o /dev/null -w 'deploy trigger: HTTP %{http_code}\n'
