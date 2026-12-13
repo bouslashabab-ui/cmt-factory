@@ -180,8 +180,9 @@ const PAY_ACCS = ['1100', '1110'];
 const W = () => require('./wb');
 async function payrollCalc(u, ym) {
   const d = await W().wbApi('payroll', { method: 'GET' }, u, null, {}, { ym }, ['payroll']);
-  const t = d.rows.reduce((s, r) => ({ gross: r2(s.gross + r.gross), net: r2(s.net + r.net), advances: r2(s.advances + r.advances), ded: r2(s.ded + r.total_deductions) }), { gross: 0, net: 0, advances: 0, ded: 0 });
-  return { rows: d.rows, gross: t.gross, net: t.net, advances: t.advances, other_ded: r2(t.ded - t.advances) };
+  const t = d.rows.reduce((s, r) => ({ gross: r2(s.gross + r.gross), bonus: r2(s.bonus + (Number(r.bonus_total) || 0)), net: r2(s.net + r.net), advances: r2(s.advances + r.advances), ded: r2(s.ded + r.total_deductions) }), { gross: 0, bonus: 0, net: 0, advances: 0, ded: 0 });
+  /* net = gross + bonus/extra - advances - other deductions, so the accrual entry debits gross + bonus */
+  return { rows: d.rows, gross: t.gross, bonus: t.bonus, total_gross: r2(t.gross + t.bonus), net: t.net, advances: t.advances, other_ded: r2(t.ded - t.advances) };
 }
 async function payAccrGet(u, q) {
   const ym = q.ym || curMonth(); if (!isMonth(ym)) throw bad('الشهر غير صحيح');
@@ -195,14 +196,14 @@ async function payAccrue(u, body) {
   const me = monthEnd(ym); await ACC.lockGuard(me);
   if ((await Q('SELECT id FROM payroll_accruals WHERE ym=?', [ym])).length) throw bad('رواتب هذا الشهر مُستحقة بالفعل');
   const calc = await payrollCalc(u, ym);
-  if (!(calc.gross > 0)) throw bad('لا توجد رواتب مستحقة لهذا الشهر (راجع الحضور والمدخلات)');
+  if (!(calc.total_gross > 0)) throw bad('لا توجد رواتب مستحقة لهذا الشهر (راجع الحضور والمدخلات)');
   const exp = await accIdOf('5100'), pay = await accIdOf('2300'), adv = await accIdOf('1150'), oth = await accIdOf('4200');
   return C.tx(async (conn) => {
-    const lines = [{ account_id: exp, debit: calc.gross }, { account_id: pay, credit: calc.net }];
+    const lines = [{ account_id: exp, debit: calc.total_gross }, { account_id: pay, credit: calc.net }];
     if (calc.advances > 0) lines.push({ account_id: adv, credit: calc.advances });
     if (calc.other_ded > 0) lines.push({ account_id: oth, credit: calc.other_ded });
     const entry = await ACC.post(conn, me, 'استحقاق رواتب شهر ' + ym, 'adjusting', lines, { source: 'payroll_accrual', source_id: 0, uid: u.id });
-    const [r] = await conn.query('INSERT INTO payroll_accruals(ym,gross,net,advances,other_ded,entry_id,created_by) VALUES(?,?,?,?,?,?,?)', [ym, calc.gross, calc.net, calc.advances, calc.other_ded, entry.id, u.id]);
+    const [r] = await conn.query('INSERT INTO payroll_accruals(ym,gross,net,advances,other_ded,entry_id,created_by) VALUES(?,?,?,?,?,?,?)', [ym, calc.total_gross, calc.net, calc.advances, calc.other_ded, entry.id, u.id]);
     await conn.query('UPDATE gl_entries SET source_id=? WHERE id=?', [r.insertId, entry.id]);
     await C.audit(u, 'create', 'payroll_accrual', r.insertId, ym + ' net=' + calc.net, conn);
     return { id: r.insertId, entry, ...calc };

@@ -216,11 +216,11 @@
     const showPayroll = guard(async () => {
       pData = await GET('/gl2/payroll-accrual?ym=' + pym.value) || {}; if (!pData.calc) pData.calc = {};
       const c = pData.calc; pInfo.innerHTML = ''; pAct.innerHTML = '';
-      pInfo.append(h('div', { class: 'kpis' }, VZ.kpiD('إجمالي المستحق', c.gross), VZ.kpiD('السلف (تُسترد)', c.advances), VZ.kpiD('خصومات أخرى', c.other_ded), VZ.kpiD('صافي الرواتب', c.net)));
+      pInfo.append(h('div', { class: 'kpis' }, VZ.kpiD('إجمالي المستحق', c.total_gross != null ? c.total_gross : c.gross), VZ.kpiD('السلف (تُسترد)', c.advances), VZ.kpiD('خصومات أخرى', c.other_ded), VZ.kpiD('صافي الرواتب', c.net)));
       const st = pData.accrual;
       pAct.append(h('div', { class: 'panel' }, h('div', { class: 'pb' },
         pData.future ? h('span', { class: 'okb bad' }, '✖ لا يمكن استحقاق رواتب شهر في المستقبل')
-          : !st ? h('span', null, h('span', { class: 'okb' }, c.gross > 0 ? 'غير مرحّل — القيد سيكون بتاريخ ' + pData.month_end : 'لا توجد رواتب مستحقة لهذا الشهر'), ' ', c.gross > 0 && canW() ? btn('✅ ترحيل الاستحقاق', accrueNow, 'pri') : null)
+          : !st ? h('span', null, h('span', { class: 'okb' }, (c.total_gross != null ? c.total_gross : c.gross) > 0 ? 'غير مرحّل — القيد سيكون بتاريخ ' + pData.month_end : 'لا توجد رواتب مستحقة لهذا الشهر'), ' ', (c.total_gross != null ? c.total_gross : c.gross) > 0 && canW() ? btn('✅ ترحيل الاستحقاق', accrueNow, 'pri') : null)
           : h('span', null, h('span', { class: 'okb ok' }, 'مرحّل بقيد رقم ' + (st.entry_no || '') + ' — المتبقي ' + fmt(st.outstanding)), ' ', st.outstanding > 0.004 && canW() ? btn('💵 سداد الرواتب', payNow, 'pri') : null, st.outstanding > 0.004 ? h('label', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', marginInlineStart: '8px' } }, h('span', null, 'من'), paySel) : null))));
     });
     /* --- prepaid expenses --- */

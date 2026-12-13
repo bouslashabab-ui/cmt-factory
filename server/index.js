@@ -164,7 +164,7 @@ async function progressOf(conn, cutIds) {
     const finished = stages.length ? st[st.length - 1].ok : net;
     const delivered = +((dl.find(x => x.cut_id === c.id) || {}).q || 0);
     const defects = st.reduce((a, x) => a + x.defect, 0);
-    out[c.id] = { net, stages: st, finished, delivered, at_factory: finished - delivered, defects, wip: st.reduce((a, x) => a + Math.max(x.wip, 0), 0) - (stages.length ? 0 : 0) };
+    out[c.id] = { net, stages: st, finished, delivered, at_factory: finished - delivered, defects, wip: st.reduce((a, x) => a + Math.max(x.wip, 0), 0) };
   }
   return out;
 }
@@ -614,11 +614,12 @@ async function clientPieces(conn) {
 }
 async function reports(kind, q) {
   if (kind === 'stock') {
-    const w = q.client_id ? ' WHERE l.client_id=' + (+q.client_id) : '';
-    const rolls = await Q('SELECT c.id client_id, c.name client_name, COALESCE(l.fabric_type,"") fabric_type, COALESCE(l.color,"") color, COUNT(*) rolls, SUM(l.length_m) received_m, SUM(l.used_m) used_m, SUM(l.length_m-l.used_m) remaining_m, SUM(l.weight_kg) received_kg, SUM(ROUND(l.weight_kg*(l.length_m-l.used_m)/l.length_m,2)) remaining_kg FROM rolls l JOIN clients c ON c.id=l.client_id' + w + ' GROUP BY c.id,c.name,l.fabric_type,l.color ORDER BY c.name,l.fabric_type,l.color');
+    const cid = Number(q.client_id) > 0 ? Math.trunc(Number(q.client_id)) : 0;
+    const w = cid ? ' WHERE l.client_id=?' : '';
+    const rolls = await Q('SELECT c.id client_id, c.name client_name, COALESCE(l.fabric_type,"") fabric_type, COALESCE(l.color,"") color, COUNT(*) rolls, SUM(l.length_m) received_m, SUM(l.used_m) used_m, SUM(l.length_m-l.used_m) remaining_m, SUM(l.weight_kg) received_kg, SUM(ROUND(l.weight_kg*(l.length_m-l.used_m)/l.length_m,2)) remaining_kg FROM rolls l JOIN clients c ON c.id=l.client_id' + w + ' GROUP BY c.id,c.name,l.fabric_type,l.color ORDER BY c.name,l.fabric_type,l.color', cid ? [cid] : []);
     const pcs = await clientPieces(C.db());
     const clients = await Q('SELECT id,name FROM clients ORDER BY name');
-    return { rolls, pieces: clients.filter(c => !q.client_id || c.id === +q.client_id).map(c => ({ client_id: c.id, client_name: c.name, ...(pcs[c.id] || { in_production: 0, finished_at_factory: 0, delivered: 0, defects: 0 }) })) };
+    return { rolls, pieces: clients.filter(c => !cid || c.id === cid).map(c => ({ client_id: c.id, client_name: c.name, ...(pcs[c.id] || { in_production: 0, finished_at_factory: 0, delivered: 0, defects: 0 }) })) };
   }
   if (kind === 'statement') {
     const id = +q.client_id; if (!id) throw bad('اختر العميل');
@@ -699,7 +700,7 @@ async function route(req, url, body) {
   if (head === 'device-forget' && m === 'POST') return deviceForget(body);
   if (head === 'forgot' && m === 'POST') return forgot(body, req.socket.remoteAddress || 'ip');
   const u = await auth(req);
-  const HEAD_SCREEN = { po: 'inventory', clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', po: 'inventory', productivity: 'fabric', quality: 'fabric', sizecolor: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
+  const HEAD_SCREEN = { po: 'inventory', clients: 'masters', models: 'masters', model_bom: 'masters', stages: 'masters', employees: 'hr', attendance: 'hr', payroll: 'hr', sinv: 'invoices', store: 'fabric', 'store-transfer': 'fabric', orders: 'fabric', outs: 'fabric', receipts: 'fabric', rolls: 'fabric', cuts: 'fabric', prod: 'fabric', productivity: 'fabric', quality: 'fabric', sizecolor: 'fabric', deliveries: 'fabric', invoices: 'fabric', unbilled: 'fabric', payments: 'accounts', accounts: 'accounts', 'acct-statement': 'accounts', inv: 'inventory', gl: 'accounting', gl2: 'accounting', expenses: 'tools', profit: 'tools', aging: 'tools', reports: 'tools' };
   autoBackupIfDue(u);
   const screenKey = HEAD_SCREEN[head];
   if (screenKey && !u.perms.includes('*') && !u.perms.includes(screenKey)) throw new HttpError(403, 'لا تملك صلاحية الوصول لهذه الشاشة');

@@ -54,7 +54,7 @@ function applyTheme(k) {
   MZ.theme = t.k;
   try { localStorage.setItem('cmt_theme', t.k); } catch (e) { }
   const link = document.getElementById('themeLink');
-  if (link) link.href = t.css ? t.css + '?v=62' : '';
+  if (link) link.href = t.css ? t.css + '?v=' + (window.MZ_V || '1') : '';
 }
 applyTheme((() => { try { return localStorage.getItem('cmt_theme'); } catch (e) { return null; } })() || 'atelier');
 
