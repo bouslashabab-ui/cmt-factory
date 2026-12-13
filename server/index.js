@@ -446,13 +446,24 @@ async function backupsApi(req, u, id, body, parts) {
 // ---------- attachments (images / PDF) on payments, expenses, purchase orders ----------
 const ATT_TYPES = ['payment', 'expense', 'po', 'sinv', 'pinv'];
 const ATT_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+/* an attachment inherits the screen permission of the record it hangs on */
+const ATT_PERM = { payment: 'accounts', expense: 'tools', po: 'inventory', sinv: 'invoices', pinv: 'invoices' };
+function attGuard(u, type, method) {
+  const perm = ATT_PERM[type] || 'tools';
+  if (!u.perms.includes('*') && !u.perms.includes(perm)) throw new HttpError(403, 'لا تملك صلاحية الوصول لمرفقات هذه الشاشة');
+  if (method && method !== 'GET') {
+    if (!u.perms.includes('*') && u.perms.includes('ro:' + perm)) throw new HttpError(403, 'صلاحيتك على هذه الشاشة للعرض فقط');
+    if (method === 'DELETE' && !u.perms.includes('*') && u.perms.includes('nodel:' + perm)) throw new HttpError(403, 'لا تملك صلاحية الحذف في هذه الشاشة');
+  }
+}
 async function attachApi(req, u, id, body, q) {
   const m = req.method;
-  if (m === 'GET' && id) { const [r] = await Q('SELECT name,mime,data FROM attachments WHERE id=?', [id]); if (!r) throw new HttpError(404, 'غير موجود'); return { name: r.name, mime: r.mime, b64: Buffer.from(r.data).toString('base64') }; }
-  if (m === 'GET') { if (!ATT_TYPES.includes(q.type)) throw bad('نوع غير صحيح'); return Q('SELECT id,name,mime,size_bytes,created_at FROM attachments WHERE ref_type=? AND ref_id=? ORDER BY id', [q.type, +q.ref_id]); }
+  if (m === 'GET' && id) { const [r] = await Q('SELECT ref_type,name,mime,data FROM attachments WHERE id=?', [id]); if (!r) throw new HttpError(404, 'غير موجود'); attGuard(u, r.ref_type, m); return { name: r.name, mime: r.mime, b64: Buffer.from(r.data).toString('base64') }; }
+  if (m === 'GET') { if (!ATT_TYPES.includes(q.type)) throw bad('نوع غير صحيح'); attGuard(u, q.type, m); return Q('SELECT id,name,mime,size_bytes,created_at FROM attachments WHERE ref_type=? AND ref_id=? ORDER BY id', [q.type, +q.ref_id]); }
   needWrite(u);
   if (m === 'POST') {
     if (!ATT_TYPES.includes(body.type) || !(+body.ref_id > 0)) throw bad('بيانات غير صحيحة');
+    attGuard(u, body.type, m);
     const mime = String(body.mime || ''); if (!ATT_MIME.includes(mime)) throw bad('الأنواع المسموحة: صور JPG/PNG/WEBP أو PDF');
     const buf = Buffer.from(String(body.b64 || ''), 'base64'); if (!buf.length) throw bad('الملف فارغ'); if (buf.length > 1300000) throw bad('حجم الملف أكبر من 1.3 ميجابايت');
     const [c] = await Q('SELECT COUNT(*) c FROM attachments WHERE ref_type=? AND ref_id=?', [body.type, +body.ref_id]); if (c.c >= 5) throw bad('الحد الأقصى 5 مرفقات للسجل الواحد');
@@ -460,7 +471,7 @@ async function attachApi(req, u, id, body, q) {
     const [r] = await C.db().query('INSERT INTO attachments(ref_type,ref_id,name,mime,size_bytes,data,created_by) VALUES(?,?,?,?,?,?,?)', [body.type, +body.ref_id, name, mime, buf.length, buf, u.id]);
     await C.audit(u, 'create', 'attachment', r.insertId, body.type + '#' + body.ref_id + ' ' + name); return { id: r.insertId };
   }
-  if (m === 'DELETE' && id) { const [a] = await Q('SELECT * FROM attachments WHERE id=?', [id]); if (!a) throw new HttpError(404, 'غير موجود'); await C.db().query('DELETE FROM attachments WHERE id=?', [id]); await C.audit(u, 'delete', 'attachment', id, a.ref_type + '#' + a.ref_id + ' ' + a.name); return { ok: true }; }
+  if (m === 'DELETE' && id) { const [a] = await Q('SELECT * FROM attachments WHERE id=?', [id]); if (!a) throw new HttpError(404, 'غير موجود'); attGuard(u, a.ref_type, m); await C.db().query('DELETE FROM attachments WHERE id=?', [id]); await C.audit(u, 'delete', 'attachment', id, a.ref_type + '#' + a.ref_id + ' ' + a.name); return { ok: true }; }
   throw new HttpError(405, 'طريقة غير مدعومة');
 }
 async function productivity(q) {
@@ -692,7 +703,7 @@ async function quickSearch(term, u) {
 async function route(req, url, body) {
   const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
   const q = Object.fromEntries(url.searchParams); const m = req.method; const head = parts[0];
-  if (head === 'health') return { ok: true, t: Date.now(), v: 62 };
+  if (head === 'health') return { ok: true, t: Date.now(), v: 94 };
   if (head === 'status') { const [r] = await C.db().query('SELECT COUNT(*) c FROM users'); let lt = null; try { const [t] = await C.db().query("SELECT v FROM settings WHERE k='login_theme'"); lt = t[0] ? t[0].v : null; } catch (e) {} return { setup_needed: r[0].c === 0, login_theme: lt }; }
   if (head === 'setup' && m === 'POST') { await setup(body); return { ok: true }; }
   if (head === 'login' && m === 'POST') return login(body, req.socket.remoteAddress || 'ip');
@@ -809,7 +820,7 @@ const server = http.createServer(async (req, res) => {
   const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...CORS }); res.end(JSON.stringify(obj)); };
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/' || url.pathname === '/api/health') return send(200, { ok: true, ready, v: 62, error: startErr ? String(startErr.message || startErr) : undefined });
+  if (url.pathname === '/' || url.pathname === '/api/health') return send(200, { ok: true, ready, v: 94, error: startErr ? String(startErr.message || startErr) : undefined });
   if (!ready) return send(503, { error: startErr ? 'تعذر الاتصال بقاعدة البيانات' : 'الخادم يبدأ التشغيل، حاول بعد لحظات' });
   let raw = '';
   req.on('data', (c) => { raw += c; if (raw.length > 2e6) req.destroy(); });

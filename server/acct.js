@@ -23,6 +23,10 @@ async function ensure() {
     try { await C.db().query("UPDATE gl_lines l JOIN gl_entries e ON e.id=l.entry_id JOIN cut_orders o ON e.source='order' AND o.id=e.source_id JOIN gl_accounts a ON a.id=l.account_id AND a.code='1200' SET l.client_id=o.client_id WHERE l.client_id IS NULL"); await C.db().query("UPDATE gl_lines l JOIN gl_entries e ON e.id=l.entry_id JOIN payments p ON e.source='payment' AND p.id=e.source_id JOIN gl_accounts a ON a.id=l.account_id AND a.code='1200' SET l.client_id=p.client_id WHERE l.client_id IS NULL"); } catch (e) { console.error('subledger backfill', e.message); }
     ready2 = true; }
   const [[n]] = await C.db().query('SELECT COUNT(*) n FROM gl_accounts'); if (!n.n) for (const a of CHART) await C.db().query('INSERT INTO gl_accounts(code,name,type) VALUES(?,?,?)', a);
+  try {
+    const [[s]] = await C.db().query("SELECT n FROM seq WHERE name='gl'");
+    if (!s) { const [[m]] = await C.db().query('SELECT COALESCE(MAX(no),0) n FROM gl_entries'); await C.db().query("INSERT INTO seq(name,n) VALUES('gl',?)", [m.n]); }
+  } catch (e) { console.error('gl seq seed', e.message); }
 }
 const acc = async (code) => (await Q('SELECT id FROM gl_accounts WHERE code=?', [code]))[0].id;
 async function post(conn, date, memo, kind, lines, o = {}) {
@@ -31,10 +35,10 @@ async function post(conn, date, memo, kind, lines, o = {}) {
   if (ls.some(l => (l.d && l.c) || l.d < 0 || l.c < 0)) throw bad('السطر إما مدين أو دائن بقيمة موجبة');
   const D = r2(ls.reduce((s, l) => s + l.d, 0)), K = r2(ls.reduce((s, l) => s + l.c, 0));
   if (D !== K) throw bad('القيد غير متزن: المدين ' + D + ' والدائن ' + K);
-  const [[m]] = await conn.query('SELECT COALESCE(MAX(no),0)+1 n FROM gl_entries');
-  const [r] = await conn.query('INSERT INTO gl_entries(no,date,memo,kind,source,source_id,reversed_of,created_by) VALUES(?,?,?,?,?,?,?,?)', [m.n, date, String(memo || '').slice(0, 250), kind, o.source || null, o.source_id || null, o.reversed_of || null, o.uid || null]);
+  const no = await C.nextSeq(conn, 'gl'); /* atomic per-connection counter, no MAX(no)+1 race */
+  const [r] = await conn.query('INSERT INTO gl_entries(no,date,memo,kind,source,source_id,reversed_of,created_by) VALUES(?,?,?,?,?,?,?,?)', [no, date, String(memo || '').slice(0, 250), kind, o.source || null, o.source_id || null, o.reversed_of || null, o.uid || null]);
   for (const l of ls) await conn.query('INSERT INTO gl_lines(entry_id,account_id,debit,credit,client_id,supplier_id) VALUES(?,?,?,?,?,?)', [r.insertId, l.a, l.d, l.c, l.cl, l.sp]);
-  return { id: r.insertId, no: m.n };
+  return { id: r.insertId, no };
 }
 async function lockGuard(date) { const s = await C.getSettings(); const lb = String(s.lock_before || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(lb) && date < lb) throw new HttpError(423, 'الفترة مقفلة قبل ' + lb); }
 async function balances(from, to, kinds) {
@@ -46,6 +50,7 @@ const net = (r) => (r.type === 'asset' || r.type === 'expense') ? r2(r.debit - r
 async function autoPost(uid) {
   let n = 0; const conn = await C.db().getConnection();
   try {
+    await conn.beginTransaction();
     const cash = await acc('1100'), ar = await acc('1200'), rev = await acc('4100'), exp = await acc('5200');
     const has = async (s, id) => (await conn.query('SELECT id FROM gl_entries WHERE source=? AND source_id=?', [s, id]))[0].length;
     for (const o of await Q('SELECT id,code,date,total_pcs,unit_cost,client_id FROM cut_orders WHERE date IS NOT NULL')) { const v = r2((o.total_pcs || 0) * (o.unit_cost || 0)); if (v > 0 && !(await has('order', o.id))) { await post(conn, o.date, 'إيراد تصنيع أمر القص ' + o.code, 'normal', [{ account_id: ar, debit: v, client_id: o.client_id }, { account_id: rev, credit: v }], { source: 'order', source_id: o.id, uid }); n++; } }
@@ -65,7 +70,8 @@ async function autoPost(uid) {
         n++;
       }
     }
-  } finally { conn.release(); }
+    await conn.commit();
+  } catch (e) { try { await conn.rollback(); } catch (_) {} throw e; } finally { conn.release(); }
   return n;
 }
 async function api(head, req, u, id, body, q, parts) {
@@ -124,7 +130,8 @@ async function api(head, req, u, id, body, q, parts) {
     write(); const amt = r2(body.amount), sid = +body.supplier_id; if (!(amt > 0)) throw bad('المبلغ غير صحيح'); if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || '')) throw bad('التاريخ غير صحيح');
     if (!(await Q('SELECT id FROM suppliers WHERE id=?', [sid])).length) throw bad('اختر موردًا'); await lockGuard(body.date);
     const ap = await acc('2100'), src = await acc(body.method === 'bank' ? '1110' : '1100'); const conn = await C.db().getConnection();
-    try { await post(conn, body.date, 'سداد مورد ' + String(body.notes || ''), 'normal', [{ account_id: ap, debit: amt, supplier_id: sid }, { account_id: src, credit: amt }], { source: 'suppay', uid: u.id }); } finally { conn.release(); }
+    try { await conn.beginTransaction(); await post(conn, body.date, 'سداد مورد ' + String(body.notes || ''), 'normal', [{ account_id: ap, debit: amt, supplier_id: sid }, { account_id: src, credit: amt }], { source: 'suppay', uid: u.id }); await conn.commit(); }
+    catch (e) { try { await conn.rollback(); } catch (_) {} throw e; } finally { conn.release(); }
     await C.audit(u, 'create', 'supplier_payment', sid, String(amt)); return { ok: true };
   }
   if (sub === 'supledger') { // supplier sub-ledger vs control account 2100

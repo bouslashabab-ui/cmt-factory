@@ -72,7 +72,7 @@ async function effects(conn, u, invId, no, d) {
   const { type, date, isSale, client_id, supplier_id, settle, wh_id, lines, vat } = d;
   const rate = d.cur_rate || 1;
   /* GL is always posted in the base currency; invoice amounts stay in the invoice currency */
-  const base = r2(d.base * rate), total = r2(d.total * rate), vatB = r2(vat * rate);
+  const base = r2(d.base * rate), total = r2(d.total * rate), vatB = r2(total - base); /* residual VAT keeps base + VAT === total */
   const [cash, ar, ap, rev, ret, invA, vin, vout, exp] = await Promise.all(['1100', '1200', '2100', '4100', '4200', '1300', '1450', '2500', '5200'].map(accId));
   let entry_id = null;
   if (type === 'quote') { /* no GL for proforma */ }
