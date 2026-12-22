@@ -1046,17 +1046,19 @@ body.lay-compact .panel .pb,body.lay-compact .pb{padding:10px 14px}
 .imp-detect-pick span{white-space:nowrap}
 .imp-detect-pick select{min-width:190px}
 
-/* ===== Excel-style separators: full grid lines on every table ===== */
-.grid th,.grid td{border:1px solid var(--bd)}
+/* ===== clean system separators (not a spreadsheet grid): light row rules, thin column dividers, roomy cells ===== */
+.grid th,.grid td{border:0;border-bottom:1px solid var(--bd)}
 .grid thead th{border-bottom:2px solid var(--ink)}
 .grid tbody tr:last-child td{border-bottom:1px solid var(--bd)}
-.grid tbody td:first-child,.grid thead th:first-child{border-inline-start:1px solid var(--bd)}
+.grid td+td,.grid th+th{border-inline-start:1px solid rgba(120,135,190,.16)}
+.grid td{padding:12px 15px}
+.grid th{padding:11px 15px}
+.grid td.num{padding-inline:18px;letter-spacing:.2px}
+.tbl-wrap{border:1px solid var(--bd);box-shadow:0 2px 10px rgba(20,30,90,.05)}
+.page-head{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--bd)}
+.panel{margin-bottom:16px}
+.kpis{gap:14px;margin-bottom:16px}
 /* a clear gap between the tab strip and the content on every screen */
-@media(min-width:901px){.win-content{padding-block-start:34px;padding-inline-start:52px}}
+.win-content{padding-block-start:32px;padding-inline-start:50px}
+@media(min-width:901px){.win-content{padding-block-start:36px;padding-inline-start:54px}}
 body.lay-compact .win-content{padding-block-start:20px;padding-inline-start:30px}
-/* roomier cells so figures are not cramped, and clear column separators */
-.grid td{padding:12px 14px}
-.grid th{padding:12px 14px}
-.grid td.num{padding-inline:16px;letter-spacing:.2px}
-.grid td:not(:last-child),.grid th:not(:last-child){border-inline-end:1px solid var(--bd)}
-.kpis{gap:12px}
