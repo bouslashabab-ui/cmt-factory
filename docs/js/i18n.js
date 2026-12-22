@@ -558,6 +558,8 @@
     'كشف حساب': 'Statement',
     'أقمشة العملاء لدى المصنع (بالطول والوزن، بدون قيمة)': 'Customer fabrics at the factory (by length and weight, no value)',
     'أتواب': 'Rolls',
+    'اكتب كود القص أو اختار من الموجود': 'Type the cut code or pick an existing one',
+    'حفظ الأتواب': 'Save rolls',
     'المستلم (م)': 'Received (m)',
     'لا يوجد قماش': 'No fabric',
     'بضاعة العملاء (قطع) داخل المصنع': 'Customer goods (pieces) inside the factory',

@@ -36,8 +36,9 @@ P.store = async () => {
     const done = (r.rolls || []).filter(x => x.cut_code);
     let g; const tot = h('b', null, '');
     const upd = () => { const a = g ? g.get().filter(x => x.length_m || x.weight_kg || x.color || x.roll_no) : []; tot.textContent = 'عدد الأتواب: ' + a.length + '  |  إجمالي الطول: ' + fq(a.reduce((s, x) => s + (x.length_m || 0), 0)) + ' م  |  إجمالي الوزن: ' + fq(a.reduce((s, x) => s + (x.weight_kg || 0), 0)) + ' كجم'; };
+    const rowsIn = (r.rolls || []).filter(x => !x.cut_code).map(x => ({ roll_no: x.roll_no, length_m: x.length_m, color: x.color, weight_kg: x.weight_kg }));
     g = gridEd([{ k: 'roll_no', t: 'رقم التوب' }, { k: 'length_m', t: 'طول التوب (م)', type: 'number' }, { k: 'color', t: 'لون التوب' }, { k: 'weight_kg', t: 'وزن التوب (كجم)', type: 'number' }],
-      (r.rolls || []).filter(x => !x.cut_code).map(x => ({ roll_no: x.roll_no, length_m: x.length_m, color: x.color, weight_kg: x.weight_kg })), upd);
+      rowsIn.length ? rowsIn : [{}], upd);
     upd();
     const doneT = done.length ? h('div', null, h('h4', null, 'أتواب محوّلة للقص (مقفولة)'), table([{ t: 'رقم التوب', k: 'roll_no' }, { t: 'الطول (م)', f: x => n0(x.length_m) }, { t: 'اللون', k: 'color' }, { t: 'الوزن (كجم)', f: x => n3(x.weight_kg) }, { t: 'كود القص', k: 'cut_code' }, { t: 'تاريخ التحويل', f: x => dt(x.transfer_date) }], done)) : null;
     modal('أتواب: ' + (r.fabric || '') + ' ' + (r.color || '') + ' - ' + r.client_name,
@@ -62,24 +63,27 @@ P.store = async () => {
         h('td', null, h('input', { type: 'checkbox', class: 'chk', checked: true, onchange: (e) => { picked[x.id] = e.target.checked; upd(); } })),
         h('td', null, x.roll_no || ''), h('td', { class: 'num' }, n0(x.length_m)), h('td', null, x.color || ''), h('td', { class: 'num' }, n3(x.weight_kg))))))) : null;
     upd();
+    const dlId = 'dlcut' + Date.now();
+    const cutInp = h('input', { class: 'inp', list: dlId, placeholder: 'اكتب كود القص أو اختار من الموجود' });
+    const cutDl = h('datalist', { id: dlId }, codes.map(c => h('option', { value: c })));
+    const cutFld = h('label', { class: 'fld' }, h('span', null, 'كود أمر القص *'), cutInp, cutDl);
     const f = formGrid([
-      codes.length ? { k: 'cut_code', t: 'كود أمر القص', type: 'select', options: codes.map(c => ({ v: c, t: c })) } : { k: 'cut_code', t: 'كود أمر القص', req: 1 },
       { k: 'date', t: 'تاريخ التحويل للقص', type: 'date', def: today() },
       { k: 'model_name', t: 'اسم الموديل / القصة', full: 1 }
     ], { date: today() });
     const legacy = formGrid([{ k: 'qty', t: 'الكمية المحولة (المتبقي ' + n0(r.left_qty) + ')', type: 'number' }, { k: 'weight', t: 'الوزن المحول (كجم) - اتركه فارغاً للحساب بالتناسب', type: 'number' }], { qty: r.left_qty });
     const hist = r.transfers.length ? h('div', null, h('h4', null, 'التحويلات السابقة'), table([{ t: 'التاريخ', f: x => dt(x.date) }, { t: 'أمر القص', k: 'cut_code' }, { t: 'الكمية', f: x => n0(x.qty) }, { t: 'الوزن', f: x => n3(x.weight) }, canW() ? { t: '', f: x => btn('إلغاء', async () => { if (await confirmBox('إلغاء هذا التحويل وإرجاع القماش للمخزن؟')) { await DEL('/store-transfer/' + x.id); toast('تم'); document.querySelector('.modal-back') && document.querySelector('.modal-back').remove(); render(); } }, 'sm') } : null].filter(Boolean), r.transfers)) : null;
     modal('تحويل للقص: ' + (r.fabric || '') + ' ' + (r.color || '') + ' - ' + r.client_name,
-      h('div', null, f.el, free.length ? h('div', null, h('h4', null, 'اختار الأتواب اللي هتتحوّل'), rlT, h('div', null, sumLine)) : legacy.el, note(free.length ? 'الأتواب المحددة بتتحوّل على كود القص بكودها، وبتظهر في أمر القص وفي تاب «تواب أمر القص».' : 'الصنف ده ملوش أتواب مسجّلة بالأطوال، فبيتحوّل بالكمية والوزن زي الأول.'), hist),
+      h('div', null, h('div', { class: 'form-grid' }, cutFld), f.el, free.length ? h('div', null, h('h4', null, 'اختار الأتواب اللي هتتحوّل'), rlT, h('div', null, sumLine)) : legacy.el, note(free.length ? 'الأتواب المحددة بتتحوّل على كود القص بكودها، وبتظهر في أمر القص وفي تاب «تواب أمر القص».' : 'الصنف ده ملوش أتواب مسجّلة بالأطوال، فبيتحوّل بالكمية والوزن زي الأول.'), hist),
       [{ t: 'تحويل', kind: 'pri', fn: async (c) => {
-        const b = f.get(); if (!b.cut_code) throw new Error('اكتب كود أمر القص');
+        const b = f.get(); const code = String(cutInp.value || '').trim(); if (!code) throw new Error('اكتب كود أمر القص');
         if (free.length) {
           const ids = free.filter(x => picked[x.id]).map(x => x.id);
           if (!ids.length) throw new Error('اختار توب واحد على الأقل');
-          const x = await POST('/store/' + r.id + '/transfer', { cut_code: b.cut_code, date: b.date || today(), model_name: b.model_name || '', roll_ids: ids });
-          c(); toast('تم تحويل ' + x.rolls + ' توب (' + n3(x.weight) + ' كجم / ' + n0(x.length) + ' م) على ' + b.cut_code); render();
+          const x = await POST('/store/' + r.id + '/transfer', { cut_code: code, date: b.date || today(), model_name: b.model_name || '', roll_ids: ids });
+          c(); toast('تم تحويل ' + x.rolls + ' توب (' + n3(x.weight) + ' كجم / ' + n0(x.length) + ' م) على ' + code); render();
         } else {
-          const l = legacy.get(); const x = await POST('/store/' + r.id + '/transfer', { cut_code: b.cut_code, date: b.date || today(), qty: l.qty, weight: l.weight === null ? '' : l.weight, model_name: b.model_name || '' });
+          const l = legacy.get(); const x = await POST('/store/' + r.id + '/transfer', { cut_code: code, date: b.date || today(), qty: l.qty, weight: l.weight === null ? '' : l.weight, model_name: b.model_name || '' });
           c(); toast('تم التحويل، الوزن ' + n3(x.weight) + ' كجم'); render();
         }
       } }], { wide: true });
@@ -123,10 +127,10 @@ P.orders = async () => {
     codeBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); guard(showRolls)(); } });
     const codePanel = h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'أتواب أمر القص — اكتب كود القص'), h('div', { class: 'pb' }, h('div', { class: 'filters' }, h('label', null, h('span', null, 'كود أمر القص'), codeBox)), found));
     if (fil.code) setTimeout(() => guard(showRolls)(), 60);
+    root.append(codePanel);
     root.append(pageHead('أمر القص التفصيلي', canW() ? btn('➕ سطر قص جديد', () => edit(null), 'pri') : null, btn('🖨 طباعة', () => printEl('أمر القص', table(cols.slice(0, -1), rows))), btn('⬇ تصدير Excel (CSV)', () => download('أمر القص التفصيلي.csv', csvOf(cols.slice(0, -1), rows)))), bar,
       h('div', { class: 'kpis' }, kpi('عدد الأسطر', rows.length), kpi('إجمالي القطع الناتجة', fmt(tot('total'), 0)), kpi('إجمالي التكلفة (جنيه)', fmt(tot('cost_total'))), kpi('القطع المسلمة', fmt(tot('delivered'), 0)), kpi('المتبقي للتسليم', fmt(tot('left'), 0)), kpi('إجمالي هالك القماش (كجم)', n3(tot('waste')))),
       note('كل لون في سطر مستقل. إجمالي القطع = مجموع المقاسات (أو الرقم المكتوب إذا لم تُكتب مقاسات). إجمالي التكلفة = القطع × تكلفة القطعة. وزن القماش المحول يُسحب تلقائيًا من مخزن القماش بنفس كود القصة، وهالك القماش = الوزن المحول − الوزن بعد الفرز والقص.'),
-      codePanel,
       table(cols, rows, { empty: 'لا توجد أوامر قص' }));
   };
   const receive = async (r) => {
