@@ -1062,3 +1062,5 @@ body.lay-compact .panel .pb,body.lay-compact .pb{padding:10px 14px}
 .win-content{padding-block-start:32px;padding-inline-start:50px}
 @media(min-width:901px){.win-content{padding-block-start:36px;padding-inline-start:54px}}
 body.lay-compact .win-content{padding-block-start:20px;padding-inline-start:30px}
+.grid td:last-child{white-space:nowrap}
+.grid td .btn.sm{white-space:nowrap}
