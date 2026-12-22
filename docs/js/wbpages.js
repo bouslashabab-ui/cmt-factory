@@ -127,8 +127,7 @@ P.orders = async () => {
     codeBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); guard(showRolls)(); } });
     const codePanel = h('div', { class: 'panel' }, h('div', { class: 'ph' }, 'أتواب أمر القص — اكتب كود القص'), h('div', { class: 'pb' }, h('div', { class: 'filters' }, h('label', null, h('span', null, 'كود أمر القص'), codeBox)), found));
     if (fil.code) setTimeout(() => guard(showRolls)(), 60);
-    root.append(codePanel);
-    root.append(pageHead('أمر القص التفصيلي', canW() ? btn('➕ سطر قص جديد', () => edit(null), 'pri') : null, btn('🖨 طباعة', () => printEl('أمر القص', table(cols.slice(0, -1), rows))), btn('⬇ تصدير Excel (CSV)', () => download('أمر القص التفصيلي.csv', csvOf(cols.slice(0, -1), rows)))), bar,
+    root.append(pageHead('أمر القص التفصيلي', canW() ? btn('➕ سطر قص جديد', () => edit(null), 'pri') : null, btn('🖨 طباعة', () => printEl('أمر القص', table(cols.slice(0, -1), rows))), btn('⬇ تصدير Excel (CSV)', () => download('أمر القص التفصيلي.csv', csvOf(cols.slice(0, -1), rows)))), bar, codePanel,
       h('div', { class: 'kpis' }, kpi('عدد الأسطر', rows.length), kpi('إجمالي القطع الناتجة', fmt(tot('total'), 0)), kpi('إجمالي التكلفة (جنيه)', fmt(tot('cost_total'))), kpi('القطع المسلمة', fmt(tot('delivered'), 0)), kpi('المتبقي للتسليم', fmt(tot('left'), 0)), kpi('إجمالي هالك القماش (كجم)', n3(tot('waste')))),
       note('كل لون في سطر مستقل. إجمالي القطع = مجموع المقاسات (أو الرقم المكتوب إذا لم تُكتب مقاسات). إجمالي التكلفة = القطع × تكلفة القطعة. وزن القماش المحول يُسحب تلقائيًا من مخزن القماش بنفس كود القصة، وهالك القماش = الوزن المحول − الوزن بعد الفرز والقص.'),
       table(cols, rows, { empty: 'لا توجد أوامر قص' }));
