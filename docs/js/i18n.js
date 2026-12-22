@@ -1645,6 +1645,41 @@
     ['نتائج البحث عن: ', 'Search results for: '],
     ['→ رجوع إلى ', '← Back to ']
   ];
+  Object.assign(DICT, {
+    'تواب أمر القص': 'Cut-order rolls',
+    'إجمالي طول الأتواب (م)': 'Total rolls length (m)',
+    'عدد الأتواب المسجلة': 'Rolls recorded',
+    'أتواب': 'Rolls',
+    '🧵 أتواب': '🧵 Rolls',
+    'رقم التوب': 'Roll no.',
+    'طول التوب (م)': 'Roll length (m)',
+    'لون التوب': 'Roll colour',
+    'وزن التوب (كجم)': 'Roll weight (kg)',
+    'حفظ الأتواب': 'Save rolls',
+    'أتواب محوّلة للقص (مقفولة)': 'Rolls already transferred to cutting (locked)',
+    'اختار الأتواب اللي هتتحوّل': 'Choose the rolls to transfer',
+    'كود أمر القص': 'Cut order code',
+    'أتواب أمر القص — اكتب كود القص': 'Cut-order rolls — type the cut code',
+    'اكتب كود أمر القص هنا...': 'Type the cut order code here...',
+    'عدد الأتواب المحوّلة': 'Rolls transferred',
+    'إجمالي الوزن المحوّل (كجم)': 'Total weight transferred (kg)',
+    'إجمالي الطول المحوّل (م)': 'Total length transferred (m)',
+    'إجمالي وزن القماش المحوّل (كجم)': 'Total fabric weight transferred (kg)',
+    'إجمالي طول القماش المحوّل (م)': 'Total fabric length transferred (m)',
+    'تفاصيل الأتواب': 'Roll details',
+    'أول تحويل': 'First transfer',
+    'آخر تحويل': 'Last transfer',
+    'عدد أوامر القص': 'Cut orders',
+    'إجمالي الأتواب المحوّلة': 'Total rolls transferred',
+    'لا توجد أتواب محوّلة بعد': 'No rolls transferred yet',
+    'لا توجد أتواب': 'No rolls',
+    'كل توب له طوله ولونه ووزنه. الأتواب المحوّلة للقص بتتقفل ومينفعش تتعدل هنا.': 'Each roll has its own length, colour and weight. Rolls already transferred to cutting are locked and cannot be edited here.',
+    'الأتواب المحددة بتتحوّل على كود القص بكودها، وبتظهر في أمر القص وفي تاب «تواب أمر القص».': 'The selected rolls are transferred under the cut code and appear in the cut order and in the Cut-order rolls tab.',
+    'الصنف ده ملوش أتواب مسجّلة بالأطوال، فبيتحوّل بالكمية والوزن زي الأول.': 'This item has no rolls recorded with lengths, so it is transferred by quantity and weight as before.',
+    'الأتواب المحوّلة على الكود ده مسجّلة بالعدد والوزن فقط (تحويلات قديمة قبل تسجيل الأطوال).': 'The rolls transferred to this code are recorded by count and weight only (older transfers from before lengths were recorded).',
+    'مفيش أتواب محوّلة على الكود ده لسه.': 'No rolls have been transferred to this code yet.',
+    'الأرقام بتتجمع لوحدها من التحويلات: كل توب بيتحوّل من مخزن الاستلام على كود القص، والتاب ده بيجمع عدد الأتواب وإجمالي الوزن وإجمالي الطول لكل كود.': 'The figures add up automatically from the transfers: each roll is transferred from the receiving store under a cut code, and this tab totals the rolls, weight and length for every code.'
+  });
   let PREKEYS = null;
   function trText(s) {
     const t = s.trim();

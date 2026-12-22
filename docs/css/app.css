@@ -36,7 +36,7 @@ a{color:var(--teal)}
 .tab b{font-weight:400;opacity:.5;padding:0 4px;border-radius:4px}.tab b:hover{background:var(--coral);color:#fff;opacity:1}
 .today{color:var(--mut);font-size:12px;padding:0 4px 10px;white-space:nowrap}
 #desk{flex:1;overflow:hidden;position:relative;background:#fff;background-image:radial-gradient(#e3e6f5 1px,transparent 1px);background-size:20px 20px}
-.win-content{display:none;position:absolute;inset:0;overflow:auto;padding:22px 28px}
+.win-content{display:none;position:absolute;inset:0;overflow:auto;padding-block-start:30px;padding-inline-start:46px;padding-inline-end:28px;padding-block-end:26px;border-top:2px solid var(--bd)}
 .win-content.on{display:block}
 /* pages */
 .page-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:10px;flex-wrap:wrap}
@@ -1045,3 +1045,18 @@ body.lay-compact .panel .pb,body.lay-compact .pb{padding:10px 14px}
 .imp-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .imp-detect-pick span{white-space:nowrap}
 .imp-detect-pick select{min-width:190px}
+
+/* ===== Excel-style separators: full grid lines on every table ===== */
+.grid th,.grid td{border:1px solid var(--bd)}
+.grid thead th{border-bottom:2px solid var(--ink)}
+.grid tbody tr:last-child td{border-bottom:1px solid var(--bd)}
+.grid tbody td:first-child,.grid thead th:first-child{border-inline-start:1px solid var(--bd)}
+/* a clear gap between the tab strip and the content on every screen */
+@media(min-width:901px){.win-content{padding-block-start:34px;padding-inline-start:52px}}
+body.lay-compact .win-content{padding-block-start:20px;padding-inline-start:30px}
+/* roomier cells so figures are not cramped, and clear column separators */
+.grid td{padding:12px 14px}
+.grid th{padding:12px 14px}
+.grid td.num{padding-inline:16px;letter-spacing:.2px}
+.grid td:not(:last-child),.grid th:not(:last-child){border-inline-end:1px solid var(--bd)}
+.kpis{gap:12px}

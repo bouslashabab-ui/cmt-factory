@@ -28,6 +28,9 @@ const SCHEMA = [
 'ALTER TABLE cut_orders ADD COLUMN stage VARCHAR(30)',
 'ALTER TABLE cut_orders ADD COLUMN stage_at DATETIME',
 'ALTER TABLE cut_orders ADD COLUMN weight_after DECIMAL(12,3)',
+`CREATE TABLE IF NOT EXISTS store_rolls(id INT AUTO_INCREMENT PRIMARY KEY, store_id INT NOT NULL, roll_no VARCHAR(40), length_m DECIMAL(10,2) NOT NULL DEFAULT 0, color VARCHAR(80), weight_kg DECIMAL(12,3) NOT NULL DEFAULT 0, cut_code VARCHAR(60), transfer_id INT, transfer_date DATE, notes VARCHAR(255), created_by INT, INDEX(store_id), INDEX(cut_code))`,
+`ALTER TABLE store_transfers ADD COLUMN length_m DECIMAL(12,2) NOT NULL DEFAULT 0`,
+`ALTER TABLE store_transfers ADD COLUMN rolls INT NOT NULL DEFAULT 0`,
 `CREATE TABLE IF NOT EXISTS expenses(id INT AUTO_INCREMENT PRIMARY KEY, date DATE NOT NULL, cut_code VARCHAR(60), category VARCHAR(60), amount DECIMAL(14,2) NOT NULL DEFAULT 0, notes VARCHAR(255), created_by INT, INDEX(cut_code))`
 ];
 async function migrate(pool) {
@@ -52,6 +55,15 @@ async function storeList(q) {
     r.status = storeStatus(nn(r.qty), r.t_qty);
     r.transfers = ts;
   });
+  const rl = await Q('SELECT id, store_id, roll_no, length_m, color, weight_kg, cut_code, transfer_date FROM store_rolls ORDER BY id');
+  const rby = {}; rl.forEach(x => (rby[x.store_id] = rby[x.store_id] || []).push(x));
+  rows.forEach(r => {
+    r.rolls = rby[r.id] || [];
+    r.rolls_n = r.rolls.length;
+    r.len_total = r2(r.rolls.reduce((a, x) => a + nn(x.length_m), 0));
+    r.rolls_left = r.rolls.filter(x => !x.cut_code).length;
+    r.rolls_done = r.rolls.length - r.rolls_left;
+  });
   return rows;
 }
 function storeBody(b, partial) {
@@ -68,6 +80,23 @@ async function storeApi(req, u, id, body, q, sub) {
     return C.tx(async (conn) => {
       const [[it]] = await conn.query('SELECT * FROM store_items WHERE id=? FOR UPDATE', [id]); if (!it) throw new HttpError(404, 'الصنف غير موجود');
       const [[t]] = await conn.query('SELECT COALESCE(SUM(qty),0) q, COALESCE(SUM(weight),0) w FROM store_transfers WHERE store_id=?', [id]);
+      const rollIds = Array.isArray(body.roll_ids) ? body.roll_ids.map(Number).filter(x => x > 0) : [];
+      if (rollIds.length) {
+        const code0 = str(body.cut_code, 60, 'كود أمر القص', true);
+        if (!isDate(body.date)) throw bad('تاريخ التحويل غير صحيح');
+        const [rls] = await conn.query('SELECT * FROM store_rolls WHERE store_id=? AND id IN (' + rollIds.map(() => '?').join(',') + ') FOR UPDATE', [id, ...rollIds]);
+        if (rls.length !== rollIds.length) throw bad('في أتواب غير موجودة في مخزن العميل ده');
+        if (rls.some(x => x.cut_code)) throw bad('في أتواب متحوّلة للقص بالفعل — ألغِ تحويلها الأول');
+        const qty0 = rls.length;
+        const len0 = r2(rls.reduce((a, x) => a + nn(x.length_m), 0));
+        let w0 = r3(rls.reduce((a, x) => a + nn(x.weight_kg), 0));
+        if (!(w0 > 0)) w0 = nn(it.qty) > 0 ? r3(nn(it.weight) * qty0 / nn(it.qty)) : 0;
+        if (nn(t.w) + w0 > nn(it.weight) + 0.0005) w0 = r3(Math.max(0, nn(it.weight) - nn(t.w)));
+        const [r0] = await conn.query('INSERT INTO store_transfers(store_id,date,cut_code,qty,weight,length_m,rolls,model_name,created_by) VALUES(?,?,?,?,?,?,?,?,?)', [id, body.date, code0, qty0, w0, len0, qty0, str(body.model_name, 160), u.id]);
+        await conn.query('UPDATE store_rolls SET cut_code=?, transfer_id=?, transfer_date=? WHERE id IN (' + rollIds.map(() => '?').join(',') + ')', [code0, r0.insertId, body.date, ...rollIds]);
+        await C.audit(u, 'transfer', 'store', id, code0 + ' rolls=' + qty0 + ' w=' + w0 + ' len=' + len0, conn);
+        return { id: r0.insertId, weight: w0, length: len0, rolls: qty0 };
+      }
       const code = str(body.cut_code, 60, 'كود أمر القص', true);
       if (!isDate(body.date)) throw bad('تاريخ التحويل غير صحيح');
       const qty = num0(body.qty, 'الكمية'); if (qty <= 0) throw bad('الكمية المحولة يجب أن تكون أكبر من صفر');
@@ -80,7 +109,10 @@ async function storeApi(req, u, id, body, q, sub) {
       return { id: r.insertId, weight: w };
     });
   }
-  if (sub === 'transfer' && m === 'DELETE') { await C.db().query('DELETE FROM store_transfers WHERE id=?', [id]); await C.audit(u, 'delete', 'store_transfer', id); return { ok: true }; }
+  if (sub === 'transfer' && m === 'DELETE') {
+    await C.db().query('UPDATE store_rolls SET cut_code=NULL, transfer_id=NULL, transfer_date=NULL WHERE transfer_id=?', [id]);
+    await C.db().query('DELETE FROM store_transfers WHERE id=?', [id]); await C.audit(u, 'delete', 'store_transfer', id); return { ok: true };
+  }
   if (m === 'POST') {
     const o = storeBody(body); const k = Object.keys(o);
     const [r] = await C.db().query('INSERT INTO store_items(' + k.join(',') + ',created_by) VALUES(' + k.map(() => '?').join(',') + ',?)', [...k.map(x => o[x]), u.id]);
@@ -99,6 +131,69 @@ async function storeApi(req, u, id, body, q, sub) {
     await C.db().query('DELETE FROM store_items WHERE id=?', [id]); await C.audit(u, 'delete', 'store', id); return { ok: true };
   }
   throw new HttpError(405, 'طريقة غير مدعومة');
+}
+
+// ---- rolls of the receiving store (each roll: length, colour, weight) ----
+async function storeRollsApi(req, u, storeId, body) {
+  needWrite(u);
+  if (req.method !== 'POST') throw new HttpError(405, 'طريقة غير مدعومة');
+  const list = Array.isArray(body.rolls) ? body.rolls : [];
+  return C.tx(async (conn) => {
+    const [[it]] = await conn.query('SELECT id FROM store_items WHERE id=?', [storeId]); if (!it) throw new HttpError(404, 'الصنف غير موجود');
+    await conn.query('DELETE FROM store_rolls WHERE store_id=? AND cut_code IS NULL', [storeId]);
+    let i = 0, n = 0;
+    for (const x of list) {
+      i++;
+      const len = x.length_m === '' || x.length_m === null || x.length_m === undefined ? 0 : num0(x.length_m, 'طول التوب');
+      const wt = x.weight_kg === '' || x.weight_kg === null || x.weight_kg === undefined ? 0 : num0(x.weight_kg, 'وزن التوب');
+      const col = str(x.color, 80), no = str(x.roll_no, 40);
+      if (!len && !wt && !col && !no) continue;
+      await conn.query('INSERT INTO store_rolls(store_id,roll_no,length_m,color,weight_kg,notes,created_by) VALUES(?,?,?,?,?,?,?)', [storeId, no || String(i), r2(len), col, r3(wt), str(x.notes, 255), u.id]);
+      n++;
+    }
+    await C.audit(u, 'update', 'store_rolls', storeId, 'rolls=' + n, conn);
+    return { ok: true, count: n };
+  });
+}
+async function storeRollApi(req, u, id, body) {
+  needWrite(u);
+  const [[x]] = await C.db().query('SELECT * FROM store_rolls WHERE id=?', [id]);
+  if (!x) throw new HttpError(404, 'التوب غير موجود');
+  if (x.cut_code) throw bad('التوب محوّل للقص، ألغِ التحويل الأول');
+  if (req.method === 'DELETE') { await C.db().query('DELETE FROM store_rolls WHERE id=?', [id]); await C.audit(u, 'delete', 'store_roll', id); return { ok: true }; }
+  if (req.method === 'PUT') {
+    await C.db().query('UPDATE store_rolls SET roll_no=?, length_m=?, color=?, weight_kg=?, notes=? WHERE id=?',
+      [str(body.roll_no, 40), r2(num0(body.length_m, 'الطول')), str(body.color, 80), r3(num0(body.weight_kg, 'الوزن')), str(body.notes, 255), id]);
+    await C.audit(u, 'update', 'store_roll', id); return { ok: true };
+  }
+  throw new HttpError(405, 'طريقة غير مدعومة');
+}
+// rolls transferred to each cut code, with totals (count / weight / length)
+async function cutRolls(q) {
+  const p = [], w = [];
+  if (q.code) { w.push('t.cut_code=?'); p.push(String(q.code)); }
+  if (q.client_id) { w.push('s.client_id=?'); p.push(+q.client_id); }
+  const tr = await Q('SELECT t.id, t.cut_code, t.date, t.qty, t.weight, t.length_m, t.rolls, t.model_name, t.store_id, s.item_code, s.fabric, s.color AS s_color, s.client_id, c.name client_name FROM store_transfers t JOIN store_items s ON s.id=t.store_id JOIN clients c ON c.id=s.client_id' + (w.length ? ' WHERE ' + w.join(' AND ') : '') + ' ORDER BY t.date, t.id', p);
+  const by = {};
+  tr.forEach(t => {
+    const g = by[t.cut_code] = by[t.cut_code] || { cut_code: t.cut_code, client_name: t.client_name, client_id: t.client_id, fabric: t.fabric, model_name: t.model_name, rolls: 0, weight: 0, length: 0, first_date: t.date, last_date: t.date, transfers: 0, list: [] };
+    g.rolls += nn(t.rolls) || nn(t.qty);
+    g.weight = r3(g.weight + nn(t.weight));
+    g.length = r2(g.length + nn(t.length_m));
+    g.transfers++;
+    if (t.date && (!g.first_date || t.date < g.first_date)) g.first_date = t.date;
+    if (t.date && (!g.last_date || t.date > g.last_date)) g.last_date = t.date;
+    if (!g.fabric && t.fabric) g.fabric = t.fabric;
+    if (!g.model_name && t.model_name) g.model_name = t.model_name;
+  });
+  const codes = Object.keys(by);
+  if (codes.length) {
+    const [rl] = await C.db().query('SELECT r.id, r.cut_code, r.roll_no, r.length_m, r.color, r.weight_kg, r.transfer_date, s.fabric, s.item_code FROM store_rolls r JOIN store_items s ON s.id=r.store_id WHERE r.cut_code IN (' + codes.map(() => '?').join(',') + ') ORDER BY r.id', codes);
+    rl.forEach(x => { const g = by[x.cut_code]; if (g) g.list.push({ id: x.id, roll_no: x.roll_no, length_m: nn(x.length_m), color: x.color, weight_kg: nn(x.weight_kg), fabric: x.fabric, item_code: x.item_code, transfer_date: x.transfer_date }); });
+  }
+  const out = codes.map(c => by[c]).sort((a, b) => String(b.last_date || '').localeCompare(String(a.last_date || '')));
+  if (q.code) return out[0] || { cut_code: String(q.code), rolls: 0, weight: 0, length: 0, transfers: 0, list: [] };
+  return out;
 }
 
 // ---- cut orders ----
@@ -295,7 +390,9 @@ async function wbApi(head, req, u, id, body, q, parts) {
   { const r3 = await require('./acct2').api(head, req, u, id, body, q, parts); if (r3 !== undefined) return r3; }
   { const ri = await require('./inv').api(head, req, u, id, body, q, parts); if (ri !== undefined) return ri; }
   { const rs = await require('./sinv').api(head, req, u, id, body, q, parts); if (rs !== undefined) return rs; }
-  if (head === 'store') return storeApi(req, u, id, body, q, parts[2] === 'transfer' ? 'transfer' : (parts[1] === 'transfer' ? 'transfer' : null));
+  if (head === 'store') { if (parts[2] === 'rolls') return storeRollsApi(req, u, id, body); return storeApi(req, u, id, body, q, parts[2] === 'transfer' ? 'transfer' : (parts[1] === 'transfer' ? 'transfer' : null)); }
+  if (head === 'store-roll') return storeRollApi(req, u, id, body);
+  if (head === 'cut-rolls') return cutRolls(q);
   if (head === 'store-transfer') return storeApi(req, u, id, body, q, 'transfer');
   if (head === 'orders') return ordApi(req, u, id, body, q);
   if (head === 'outs') return outsApi(req, u, id, body);
@@ -306,4 +403,4 @@ async function wbApi(head, req, u, id, body, q, parts) {
   if (head === 'acct-statement') return statement(q);
   return undefined;
 }
-module.exports = { migrate, wbApi, ordList, storeList, accounts, lastDay, ymOk };
+module.exports = { migrate, wbApi, ordList, storeList, accounts, lastDay, ymOk, cutRolls };
